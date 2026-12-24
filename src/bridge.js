@@ -3544,7 +3544,13 @@ async function main() {
           requireIdentityGuard: backgroundPatrolDegrade === null,
           // 任务卡：能力开关/只读对**所有来源**生效（服务端判定，不看提示词）；配置不可读时 fail-safe。
           consoleSettings: () => ensureConsoleColumnSettings(),
-          notifyOwner: (message) => sendOwnerPrivateWithReceipt(message),
+          notifyOwner: (message) => {
+            if (cfg.backgroundPatrol?.notifyQQ === false) {
+              log(`后台巡逻/身份守卫通知（已关闭 QQ 推送，仅记日志）：${message}`);
+              return Promise.resolve({ outcome: 'delivered', code: null });
+            }
+            return sendOwnerPrivateWithReceipt(message);
+          },
           // A-1：凭据类工具（交互式登录 / 二维码登录）的结果必须让 owner 能追溯 —— 登录写的是
           // 整机共享的 cookies.json，会改变之后所有工具的运行身份。这是旁路通知：发送失败只记日志，
           // 绝不改变工具回执（api 侧已 try/catch，这里再兜一层）。
@@ -3557,7 +3563,12 @@ async function main() {
                 : (detail.outcome === 'unknown' ? '结果未知（不要当作成功）' : '失败');
               const when = new Date(Number.isFinite(detail.at) ? detail.at : Date.now())
                 .toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false });
-              const pending = sendOwnerPrivateWithReceipt(`【小黑盒登录】${label}${outcomeText}（${when}）`);
+              const credMsg = `【小黑盒登录】${label}${outcomeText}（${when}）`;
+              if (cfg.backgroundPatrol?.notifyQQ === false) {
+                log(`后台巡逻登录通知（已关闭 QQ 推送，仅记日志）：${credMsg}`);
+                return;
+              }
+              const pending = sendOwnerPrivateWithReceipt(credMsg);
               if (pending !== null && typeof pending === 'object' && typeof pending.then === 'function') {
                 pending.catch(() => {});
               }
@@ -4086,6 +4097,10 @@ async function main() {
         : (receipt?.outcome === 'unknown' ? 'unknown' : 'failed');
       try { return target.markNotify({ status, lastCode: receipt?.code ?? null }); } catch { return undefined; }
     };
+    if (cfg.backgroundPatrol?.notifyQQ === false) {
+      log(`后台巡逻降级通知（已关闭 QQ 推送，仅记日志）：${message.replace(/\n/g, ' | ')}`);
+      return settle({ outcome: 'delivered', code: null });
+    }
     try {
       const pending = sendOwnerPrivateWithReceipt(message);
       if (pending !== null && typeof pending === 'object' && typeof pending.then === 'function') {
