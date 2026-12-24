@@ -10,8 +10,8 @@ export const CONSOLE_COLUMN = Object.freeze({
   title: '语音',
   note: '云端TTS',
   icon: '声',
-  subtitle: '云端实时语音与发声设置。',
-  description: '管理语音总开关、AI 发语音工具、云端/本地 TTS 地址与限流，并支持一键试听与试发到 QQ。',
+  subtitle: '云端实时语音、火山凭据、费用统计与触发白名单。',
+  description: '管理语音总开关、火山 AppID/密钥、每日合成字数与费用统计、按群/按人语音触发白名单，以及试听与实发测试。',
   sectionId: 'section-voice'
 });
 
@@ -32,7 +32,10 @@ export function create(ctx = {}) {
           endpoints: [
             '/api/voice/tts/status',
             '/api/voice/tts/config',
+            '/api/voice/tts/volcano',
+            '/api/voice/tts/usage/reset',
             '/api/voice/tts/start',
+            '/api/voice/tts/restart',
             '/api/voice/tts/preview',
             '/api/voice/send'
           ]
