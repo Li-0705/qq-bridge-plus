@@ -11820,8 +11820,9 @@ async function main() {
           try {
             const allowFakeIp = cfg.webFetch?.allowFakeIp === true;
             const dryRun = url.pathname.endsWith('/check');
+            const projectRoot = process.env.QQ_BRIDGE_PROJECT_ROOT || path.resolve(ROOT, '..');
             const out = await syncAmiyaRoleCards({
-              projectRoot: PROJECT_ROOT,
+              projectRoot,
               ownerQQ: cfg.ownerQQ ? String(cfg.ownerQQ) : '',
               allowFakeIp,
               dryRun,

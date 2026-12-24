@@ -67,6 +67,9 @@
     try {
       var endpoint = apply ? '/api/arknights/lore/sync' : '/api/arknights/lore/check';
       var r = await api(endpoint, 'POST', { initFromTemplate: !!apply });
+      if (!r || r.ok === false) {
+        throw new Error((r && r.error) || '接口返回异常');
+      }
       var fileLines = (r.files || []).map(function (f) { return '- ' + f.path + ' : ' + f.status; });
       var preview = (r.renderedBlock || '') + (fileLines.length ? ('\n\n文件状态：\n' + fileLines.join('\n')) : '');
       if (pre) {
