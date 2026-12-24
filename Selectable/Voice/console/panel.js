@@ -2,6 +2,7 @@
   'use strict';
 
   var lastAudioUrl = '';
+  var currentVoiceProfiles = {};
 
   function $(id) { return document.getElementById(id); }
 
@@ -61,6 +62,22 @@
     if ($('voiceTtsMaxPerHour')) $('voiceTtsMaxPerHour').value = String(data.maxPerHour ?? 10);
     if ($('voiceTtsPricePerK')) $('voiceTtsPricePerK').value = String(data.pricePerKChar ?? 0);
 
+    currentVoiceProfiles = (data && data.voiceProfiles) || {};
+    var sel = $('voiceTtsVoiceSelect');
+    if (sel) {
+      var voices = (data && data.voices) || [];
+      var curVoice = String((tts && tts.voice) || '');
+      var opts = '<option value="">（使用服务默认音色）</option>' + voices.map(function (v) {
+        var label = v.id + (v.speaker ? (' — ' + v.speaker) : '');
+        return '<option value="' + esc(v.id) + '">' + esc(label) + '</option>';
+      }).join('');
+      sel.innerHTML = opts;
+      sel.value = curVoice;
+      var activeKey = curVoice || (voices[0] ? voices[0].id : '');
+      var prof = (activeKey && currentVoiceProfiles[activeKey]) || { rate: 1.0 };
+      if ($('voiceTtsVoiceRate')) $('voiceTtsVoiceRate').value = String(prof.rate ?? 1.0);
+    }
+
     if ($('voiceTriggerWho')) $('voiceTriggerWho').value = trig.who || 'anyone';
     if ($('voiceTriggerGroups')) $('voiceTriggerGroups').value = (trig.groups || []).join(', ');
     if ($('voiceTriggerMembers')) $('voiceTriggerMembers').value = (trig.members || []).join(', ');
@@ -100,6 +117,8 @@
         maxPerMinute: Number($('voiceTtsMaxPerMin').value) || 2,
         maxPerHour: Number($('voiceTtsMaxPerHour').value) || 10,
         pricePerKChar: Math.max(0, Number($('voiceTtsPricePerK').value) || 0),
+        voice: $('voiceTtsVoiceSelect') ? $('voiceTtsVoiceSelect').value : '',
+        voiceRate: $('voiceTtsVoiceRate') ? (Number($('voiceTtsVoiceRate').value) || 1.0) : 1.0,
         trigger: {
           who: $('voiceTriggerWho') ? $('voiceTriggerWho').value : 'anyone',
           groups: $('voiceTriggerGroups') ? $('voiceTriggerGroups').value : '',
@@ -207,12 +226,34 @@
     }
   }
 
+  async function addCloudVoice() {
+    var id = ($('voiceNewId') && $('voiceNewId').value || '').trim();
+    var speaker = ($('voiceNewSpeaker') && $('voiceNewSpeaker').value || '').trim();
+    if (!id || !speaker) { setMsg('voiceAddMsg', '请填写音色名和 Speaker ID', 'err'); return; }
+    setMsg('voiceAddMsg', '保存中…');
+    try {
+      await api('/api/voice/tts/voices', 'POST', { id: id, speaker: speaker });
+      if ($('voiceNewId')) $('voiceNewId').value = '';
+      if ($('voiceNewSpeaker')) $('voiceNewSpeaker').value = '';
+      setMsg('voiceAddMsg', '✓ 音色已添加（如 8767 正在运行，可点重启刷新音色表）', 'ok');
+      await loadVoiceStatus();
+    } catch (e) {
+      setMsg('voiceAddMsg', '添加失败：' + (e.message || e), 'err');
+    }
+  }
+
   var mounted = false;
   function mount() {
     if (mounted) return;
     mounted = true;
     if ($('voiceTtsRefresh')) $('voiceTtsRefresh').addEventListener('click', loadVoiceStatus);
     if ($('voiceTtsSave')) $('voiceTtsSave').addEventListener('click', saveVoiceConfig);
+    if ($('voiceTtsVoiceSelect')) $('voiceTtsVoiceSelect').addEventListener('change', function () {
+      var v = $('voiceTtsVoiceSelect').value;
+      var prof = (v && currentVoiceProfiles[v]) || { rate: 1.0 };
+      if ($('voiceTtsVoiceRate')) $('voiceTtsVoiceRate').value = String(prof.rate ?? 1.0);
+    });
+    if ($('voiceAddVoiceBtn')) $('voiceAddVoiceBtn').addEventListener('click', addCloudVoice);
     if ($('voiceTtsStartCloud')) $('voiceTtsStartCloud').addEventListener('click', function () { triggerCloudService('/api/voice/tts/start'); });
     if ($('voiceTtsRestartCloud')) $('voiceTtsRestartCloud').addEventListener('click', function () { triggerCloudService('/api/voice/tts/restart'); });
     if ($('voiceVolcanoSave')) $('voiceVolcanoSave').addEventListener('click', function () { saveVolcanoCreds(false); });

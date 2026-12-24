@@ -1,0 +1,85 @@
+(function () {
+  'use strict';
+
+  function $(id) { return document.getElementById(id); }
+
+  function setMsg(id, text, kind) {
+    var el = $(id);
+    if (!el) return;
+    el.textContent = text;
+    el.className = 'meta' + (kind ? ' ' + kind : '');
+  }
+
+  async function loadStatus() {
+    try {
+      var r = await api('/api/arknights/status');
+      if ($('akEnabled')) $('akEnabled').checked = r.enabled !== false;
+      setMsg('akSaveMsg', '');
+    } catch (e) {
+      setMsg('akSaveMsg', '读取失败：' + (e.message || e), 'err');
+    }
+  }
+
+  async function saveConfig() {
+    setMsg('akSaveMsg', '保存中…');
+    try {
+      await api('/api/arknights/config', 'POST', { enabled: !!$('akEnabled').checked });
+      setMsg('akSaveMsg', '✓ 已保存并立即生效', 'ok');
+    } catch (e) {
+      setMsg('akSaveMsg', '保存失败：' + (e.message || e), 'err');
+    }
+  }
+
+  async function runTest(action) {
+    var query = ($('akQuery') && $('akQuery').value || '').trim();
+    var section = ($('akSection') && $('akSection').value || '').trim();
+    if (!query) { setMsg('akTestMsg', '请先输入关键词或词条名', 'err'); return; }
+    setMsg('akTestMsg', '正在查询 PRTS Wiki…');
+    var pre = $('akResult');
+    if (pre) pre.style.display = 'none';
+    try {
+      var r = await api('/api/arknights/test', 'POST', { action: action, query: query, section: section });
+      if (action === 'search') {
+        var lines = (r.items || []).map(function (it, idx) {
+          return (idx + 1) + '. ' + it.title + '\n   ' + it.snippet + '\n   ' + it.url;
+        });
+        if (pre) {
+          pre.textContent = lines.length ? lines.join('\n\n') : '未搜到相关词条';
+          pre.style.display = 'block';
+        }
+        setMsg('akTestMsg', '✓ 找到 ' + (r.count || 0) + ' 条词条' + (r.cached ? '（缓存）' : ''), 'ok');
+      } else {
+        if (pre) {
+          pre.textContent = (r.title ? ('【' + r.title + '】 ' + r.url + '\n\n') : '') + (r.content || r.error || '');
+          pre.style.display = 'block';
+        }
+        setMsg('akTestMsg', r.ok ? ('✓ 读取成功：' + r.title + (r.cached ? '（缓存）' : '')) : ('未找到：' + r.error), r.ok ? 'ok' : 'err');
+      }
+    } catch (e) {
+      setMsg('akTestMsg', '查询失败：' + (e.message || e), 'err');
+    }
+  }
+
+  var mounted = false;
+  function mount() {
+    if (mounted) return;
+    mounted = true;
+    if ($('akSaveBtn')) $('akSaveBtn').addEventListener('click', saveConfig);
+    if ($('akSearchBtn')) $('akSearchBtn').addEventListener('click', function () { runTest('search'); });
+    if ($('akReadBtn')) $('akReadBtn').addEventListener('click', function () { runTest('wiki'); });
+  }
+
+  if (window.qqbConsoleShell && typeof window.qqbConsoleShell.registerPage === 'function') {
+    window.qqbConsoleShell.registerPage('arknights', {
+      getView: function () {
+        return {
+          title: '方舟资料',
+          subtitle: '明日方舟 PRTS Wiki 只读资料速查。',
+          description: '接入 PRTS MediaWiki API，供 AI 查干员精二材料、技能、关卡与最新剧情，支持在控制台直接试查。'
+        };
+      },
+      mount: mount,
+      enter: function () { loadStatus(); }
+    });
+  }
+})();

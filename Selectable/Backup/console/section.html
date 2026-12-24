@@ -1,0 +1,33 @@
+<section id="section-backup" data-page="backup" class="card span-all">
+      <template data-nav-icon>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18" display="block" focusable="false" fill="currentColor">
+          <path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm-1 14l-3.5-3.5 1.41-1.41L11 13.17l4.59-4.59L17 10l-6 6z"/>
+        </svg>
+      </template>
+      <h2 data-note="系统健康体检与核心数据备份">备份与体检</h2>
+      <div class="meta">实时检查核心服务与记忆文件健康状态；一键备份会完整保存 <code>config.json</code>、<code>sessions.json</code>、<code>social-v2.json</code>、鱼缸日记、QQ 空间数据库及语音/问候账本。</div>
+
+      <details class="settings-group" open><summary>系统健康体检</summary><div class="settings-content">
+        <div class="tool-log-table" id="backupHealthTable" style="margin-bottom:10px">加载中…</div>
+        <div class="row" style="gap:8px">
+          <button id="backupRefreshBtn" type="button" class="btn-secondary">重新体检</button>
+          <span class="meta" id="backupHealthMsg"></span>
+        </div>
+      </div></details>
+
+      <details class="settings-group" open><summary>核心数据自动与手动备份</summary><div class="settings-content">
+        <div class="v2-tool-list">
+          <label class="v2-tool-item"><input type="checkbox" id="backupAutoDaily"> <span><b>启用每日自动本地备份</b><span class="meta">桥接运行时每天自动为当前核心配置、记忆与日记生成一份快照</span></span></label>
+        </div>
+        <div class="row" style="margin-top:10px;gap:12px;flex-wrap:wrap;align-items:flex-end">
+          <label style="flex:0 0 180px">最多保留份数（1~30）
+            <input type="number" id="backupKeep" min="1" max="30" step="1" value="7">
+          </label>
+          <button id="backupSaveBtn" type="button" class="btn-secondary">保存备份策略</button>
+          <button id="backupRunNowBtn" type="button">立即执行一键备份</button>
+          <span class="meta" id="backupMsg"></span>
+        </div>
+        <h3 class="usage-h3" style="margin-top:14px">已有备份列表（state/auto-backups/）</h3>
+        <div class="tool-log-table" id="backupListTable">加载中…</div>
+      </div></details>
+    </section>

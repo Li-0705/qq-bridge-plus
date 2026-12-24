@@ -1,0 +1,25 @@
+{
+  "id": "arknights",
+  "displayName": "明日方舟 PRTS 资料速查",
+  "version": "1.0.0",
+  "entry": "index.mjs",
+  "requires": [],
+  "requiresBase": ["http"],
+  "optional": [],
+  "mcpTools": ["qq_arknights_search", "qq_arknights_wiki"],
+  "promptFragments": [
+    {
+      "path": "prompt/qq-chat-v2.yml",
+      "presets": ["qq-chat-v2"]
+    }
+  ],
+  "console": {
+    "id": "arknights",
+    "title": "方舟资料",
+    "note": "PRTS只读",
+    "icon": "舟",
+    "subtitle": "明日方舟 PRTS Wiki 只读资料速查。",
+    "description": "接入 PRTS MediaWiki API，供 AI 查干员精二材料、技能、关卡与最新剧情，支持在控制台直接试查。",
+    "sectionId": "section-arknights"
+  }
+}

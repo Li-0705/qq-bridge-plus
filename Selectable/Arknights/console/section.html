@@ -1,0 +1,36 @@
+<section id="section-arknights" data-page="arknights" class="card span-all">
+      <template data-nav-icon>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18" display="block" focusable="false" fill="currentColor">
+          <path d="M12 2L3 7v10l9 5 9-5V7l-9-5zm0 2.18L18.6 7.8 12 11.42 5.4 7.8 12 4.18zM5 9.85l6 3.3v6.56l-6-3.33V9.85zm8 9.86v-6.56l6-3.3v6.53l-6 3.33z"/>
+        </svg>
+      </template>
+      <h2 data-note="PRTS Wiki 只读资料速查">方舟资料</h2>
+      <div class="meta"><b>只读速查：</b>通过 PRTS Wiki 官方 MediaWiki API 查询明日方舟干员精二材料、技能、模组、关卡与最新剧情（自带 10 分钟内存缓存与 SSRF 防护），防止 AI 凭记忆编造数值。</div>
+
+      <details class="settings-group" open><summary>工具开关</summary><div class="settings-content">
+        <div class="v2-tool-list">
+          <label class="v2-tool-item"><input type="checkbox" id="akEnabled"> <span><b>启用 PRTS 速查工具（qq_arknights_search / qq_arknights_wiki）</b><span class="meta">允许 AI 在被问到明日方舟干员、材料、关卡或剧情时直接查询 PRTS Wiki</span></span></label>
+        </div>
+        <div class="row" style="margin-top:10px;gap:8px">
+          <button id="akSaveBtn" type="button">保存开关</button>
+          <span class="meta" id="akSaveMsg"></span>
+        </div>
+      </div></details>
+
+      <details class="settings-group" open><summary>在线测试 PRTS 查询</summary><div class="settings-content">
+        <div class="row" style="gap:10px;flex-wrap:wrap">
+          <label style="flex:1 1 200px">词条 / 关键词
+            <input type="text" id="akQuery" value="阿米娅" placeholder="如：阿米娅 / 银灰 / 相变临界">
+          </label>
+          <label style="flex:1 1 180px">可选段落定位（仅读词条时生效）
+            <input type="text" id="akSection" placeholder="如：精英化 / 技能 / 模组">
+          </label>
+        </div>
+        <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">
+          <button id="akSearchBtn" type="button" class="btn-secondary">搜索词条</button>
+          <button id="akReadBtn" type="button">读取词条正文</button>
+          <span class="meta" id="akTestMsg"></span>
+        </div>
+        <pre id="akResult" style="margin-top:10px;max-height:320px;overflow:auto;white-space:pre-wrap;font-size:12px;padding:10px;border-radius:6px;background:rgba(0,0,0,.15);display:none"></pre>
+      </div></details>
+    </section>

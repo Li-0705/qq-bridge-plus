@@ -210,3 +210,52 @@ export function checkVoiceTriggerAllowed({ key, trigger, ownerQQ } = {}) {
   }
   return { ok: true };
 }
+
+export function listCloudVoices(serviceDir) {
+  const dir = String(serviceDir || '').trim();
+  if (!dir) return [];
+  const voicesRoot = path.join(dir, 'voices');
+  if (!fs.existsSync(voicesRoot)) return [];
+  const out = [];
+  for (const ent of fs.readdirSync(voicesRoot, { withFileTypes: true })) {
+    if (!ent.isDirectory()) continue;
+    const vFile = path.join(voicesRoot, ent.name, 'voice.json');
+    let speaker = '';
+    if (fs.existsSync(vFile)) {
+      try {
+        const j = JSON.parse(fs.readFileSync(vFile, 'utf8'));
+        speaker = String(j.speaker || j.preset || j.id || '');
+      } catch {}
+    }
+    out.push({ id: ent.name, speaker });
+  }
+  return out.sort((a, b) => a.id.localeCompare(b.id));
+}
+
+export function upsertCloudVoice(serviceDir, { id, speaker } = {}) {
+  const dir = String(serviceDir || '').trim();
+  if (!dir) throw new Error('未配置云端语音服务目录（serviceDir）');
+  const voiceId = String(id || '').trim();
+  const spk = String(speaker || '').trim();
+  if (!/^[a-zA-Z0-9._-]{1,48}$/.test(voiceId)) {
+    throw new Error('音色名只允许字母、数字、点、下划线和连字符（1~48 字符）');
+  }
+  if (!spk || spk.length > 128) throw new Error('speaker ID 不能为空');
+  const targetDir = path.join(dir, 'voices', voiceId);
+  fs.mkdirSync(targetDir, { recursive: true });
+  const vFile = path.join(targetDir, 'voice.json');
+  fs.writeFileSync(vFile, JSON.stringify({ speaker: spk }, null, 2) + '\n', 'utf8');
+  return listCloudVoices(dir);
+}
+
+export function normalizeVoiceProfiles(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const out = {};
+  for (const [k, v] of Object.entries(src)) {
+    if (!/^[a-zA-Z0-9._-]{1,48}$/.test(k) || !v || typeof v !== 'object') continue;
+    const rateNum = Number(v.rate);
+    const rate = Number.isFinite(rateNum) ? Math.max(0.5, Math.min(2.0, Math.round(rateNum * 100) / 100)) : 1.0;
+    out[k] = { rate };
+  }
+  return out;
+}

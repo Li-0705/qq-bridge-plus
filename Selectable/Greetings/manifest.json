@@ -1,0 +1,18 @@
+{
+  "id": "greetings",
+  "displayName": "定时问候与纪念日",
+  "version": "1.0.0",
+  "entry": "index.mjs",
+  "requires": [],
+  "requiresBase": ["http"],
+  "optional": [],
+  "console": {
+    "id": "greetings",
+    "title": "定时问候",
+    "note": "早晚安",
+    "icon": "☀",
+    "subtitle": "早晚安与纪念日自动问候。",
+    "description": "配置早安、晚安与自定义纪念日定时提醒，支持文字或云端语音，带近期对话防打扰。",
+    "sectionId": "section-greetings"
+  }
+}

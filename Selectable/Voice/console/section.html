@@ -50,6 +50,27 @@
             <input type="number" id="voiceTtsPricePerK" min="0" max="100" step="0.01" value="0">
           </label>
         </div>
+
+        <div class="row" style="margin-top:10px;gap:12px;flex-wrap:wrap;align-items:flex-end">
+          <label style="flex:1 1 200px">当前音色（扫描 voices/ 目录，留空用默认）
+            <select id="voiceTtsVoiceSelect"><option value="">（使用服务默认音色）</option></select>
+          </label>
+          <label style="flex:0 0 190px">该音色独立语速（0.5~2.0，1.0=原速）
+            <input type="number" id="voiceTtsVoiceRate" min="0.5" max="2" step="0.05" value="1">
+          </label>
+          <span class="meta" style="flex:2 1 220px">语速按音色独立保存，且不锁死情绪（台词里的 [温柔]/[笑] 标记照常生效）。</span>
+        </div>
+
+        <div class="row" style="margin-top:10px;gap:10px;flex-wrap:wrap;align-items:flex-end">
+          <label style="flex:1 1 160px">新增音色名称（英文/数字）
+            <input type="text" id="voiceNewId" placeholder="如：amiya-v2">
+          </label>
+          <label style="flex:1 1 220px">火山复刻 Speaker ID
+            <input type="text" id="voiceNewSpeaker" placeholder="如：S_xxxxxxxx">
+          </label>
+          <button id="voiceAddVoiceBtn" type="button" class="btn-secondary">添加音色</button>
+          <span class="meta" id="voiceAddMsg"></span>
+        </div>
       </div></details>
 
       <details class="settings-group" open><summary>2. 按群 / 按人语音触发白名单（仅约束 AI 发送）</summary><div class="settings-content">

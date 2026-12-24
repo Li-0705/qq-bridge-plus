@@ -48,8 +48,24 @@ import {
   updateVolcanoConfig,
   createVoiceUsageStore,
   normalizeVoiceTrigger,
-  checkVoiceTriggerAllowed
+  checkVoiceTriggerAllowed,
+  listCloudVoices,
+  upsertCloudVoice,
+  normalizeVoiceProfiles
 } from '../../Selectable/Voice/voice-admin.mjs';
+import {
+  normalizeGreetingsConfig,
+  createGreetingsStore,
+  findDueGreetings
+} from '../../Selectable/Greetings/greetings-service.mjs';
+import { searchPrts, readPrtsPage } from '../../Selectable/Arknights/prts-client.mjs';
+import {
+  normalizeBackupConfig,
+  listBackups,
+  runBackup,
+  buildHealthReport,
+  beijingDay as backupBeijingDay
+} from '../../Selectable/Backup/backup-service.mjs';
 // 喂模型前的媒体归一化。只在三个「喂模型」出口调用（resolveMediaList / fetchMediaData /
 // /api/socialV2/sticker-image）；收藏链（collectStickerV2 → add_custom_face）一律用原始字节。
 import { MEDIA_DEFAULTS, normalizeImageForModel } from './media-normalize.js';
@@ -963,6 +979,20 @@ function loadConfig() {
     cfg.socialV2 = cfg.socialV2 || {};
     cfg.socialV2.voice = cfg.socialV2.voice || {};
     cfg.socialV2.voice.cloud = file.socialV2.voice.cloud;
+  }
+  if (file?.socialV2?.voice?.profiles && typeof file.socialV2.voice.profiles === 'object') {
+    cfg.socialV2 = cfg.socialV2 || {};
+    cfg.socialV2.voice = cfg.socialV2.voice || {};
+    cfg.socialV2.voice.profiles = normalizeVoiceProfiles(file.socialV2.voice.profiles);
+  }
+  if (file?.greetings && typeof file.greetings === 'object') {
+    cfg.greetings = file.greetings;
+  }
+  if (file?.arknights && typeof file.arknights === 'object') {
+    cfg.arknights = file.arknights;
+  }
+  if (file?.backup && typeof file.backup === 'object') {
+    cfg.backup = file.backup;
   }
   if (!cfg.dsh.authToken) cfg.dsh.authToken = discoverDshLaunchToken();
   roleInjectMaxChars = applyRoleInjectLimit(cfg.role.maxInjectChars);
@@ -11427,10 +11457,13 @@ async function main() {
             pricePerKChar: currentPricePerKChar(),
             trigger: normalizeVoiceTrigger(cfg.socialV2?.voice?.trigger),
             volcano: readVolcanoConfig(serviceDir),
+            voices: listCloudVoices(serviceDir),
+            voiceProfiles: normalizeVoiceProfiles(cfg.socialV2?.voice?.profiles),
             usage: voiceUsageStore.read(currentPricePerKChar()),
             tts: {
               enabled: tts.enabled !== false,
               route,
+              voice: String(tts.voice || ''),
               timeoutMs: Number(tts.timeoutMs) || 60000,
               serviceDir,
               cloudUrl,
@@ -11493,6 +11526,17 @@ async function main() {
             disk.socialV2.voice.trigger = norm;
             cfg.socialV2.voice.trigger = norm;
           }
+          if (typeof body.voice === 'string') {
+            disk.socialV2.voice.tts.voice = body.voice.trim();
+          }
+          if (body.voiceRate !== undefined && Number.isFinite(Number(body.voiceRate))) {
+            const clampedRate = Math.max(0.5, Math.min(2.0, Math.round(Number(body.voiceRate) * 100) / 100));
+            const targetVoiceKey = String(body.voice || disk.socialV2.voice.tts.voice || '').trim()
+              || (listCloudVoices(disk.socialV2.voice.tts.serviceDir || '')[0]?.id || 'default');
+            disk.socialV2.voice.profiles = normalizeVoiceProfiles(disk.socialV2.voice.profiles);
+            disk.socialV2.voice.profiles[targetVoiceKey] = { rate: clampedRate };
+            cfg.socialV2.voice.profiles = disk.socialV2.voice.profiles;
+          }
           cfg.socialV2.voice.tts = disk.socialV2.voice.tts;
           atomicWriteJson(CONFIG_FILE, disk);
           log(`[voice] 控制台已更新语音配置：enabled=${cfg.socialV2.voice.enabled} sendVoice=${cfg.socialV2.tools.sendVoice} route=${cfg.socialV2.voice.tts.route} trigger=${cfg.socialV2.voice.trigger?.who || 'anyone'}`);
@@ -11520,6 +11564,19 @@ async function main() {
             });
             log('[voice] 控制台已更新火山云端语音凭据（config.toml），重启 8767 服务后生效');
             sendJson({ ok: true, volcano: updated });
+          } catch (error) {
+            sendJson({ ok: false, error: String(error?.message ?? error) }, 400);
+          }
+          return;
+        }
+        if (req.method === 'POST' && url.pathname === '/api/voice/tts/voices') {
+          if (!isConsoleAdminRequestV2(req)) { sendJson({ ok: false, error: '仅控制台可用' }, 403); return; }
+          const body = await readBody();
+          const serviceDir = String(cfg.socialV2?.voice?.tts?.serviceDir || process.env.QQ_BRIDGE_VOICE_CLOUD_DIR || '').trim();
+          try {
+            const voices = upsertCloudVoice(serviceDir, { id: body.id, speaker: body.speaker });
+            log(`[voice] 控制台已新增/更新云端音色：${body.id}`);
+            sendJson({ ok: true, voices });
           } catch (error) {
             sendJson({ ok: false, error: String(error?.message ?? error) }, 400);
           }
@@ -11577,8 +11634,14 @@ async function main() {
             const ttsCfg = cfg.socialV2?.voice?.tts || {};
             const route = (body.route === 'local' || body.route === 'cloud') ? body.route : (ttsCfg.route === 'local' ? 'local' : 'cloud');
             const ttsBaseUrl = String(ttsCfg.endpoints?.[route] || (route === 'local' ? 'http://127.0.0.1:8765' : 'http://127.0.0.1:8767'));
+            const activeVoice = String(body.voice || ttsCfg.voice || '').trim();
+            const profiles = normalizeVoiceProfiles(cfg.socialV2?.voice?.profiles);
+            const rateKey = activeVoice || (listCloudVoices(ttsCfg.serviceDir || '')[0]?.id || 'default');
+            const voiceRate = profiles[rateKey]?.rate ?? 1.0;
             const synth = await synthesizeToFile({
               text: sayText,
+              voice: activeVoice,
+              style: Math.abs(voiceRate - 1.0) > 0.01 ? { rate: voiceRate } : null,
               baseUrl: ttsBaseUrl,
               timeoutMs: Number(ttsCfg.timeoutMs) || 60000,
               outDir: path.join(STATE_DIR, 'voice-tts')
@@ -11633,6 +11696,169 @@ async function main() {
           return;
         }
 
+        // ── 功能 1：定时问候与纪念日 API ─────────────────────────────────────
+        const greetingsStore = createGreetingsStore(STATE_DIR);
+        if (req.method === 'GET' && url.pathname === '/api/greetings/status') {
+          if (!isConsoleAdminRequestV2(req)) { sendJson({ ok: false, error: '仅控制台可用' }, 403); return; }
+          const defaultTarget = cfg.ownerQQ ? `private:${cfg.ownerQQ}` : '';
+          sendJson({
+            ok: true,
+            defaultTarget,
+            config: normalizeGreetingsConfig(cfg.greetings, defaultTarget),
+            state: greetingsStore.read()
+          });
+          return;
+        }
+        if (req.method === 'POST' && url.pathname === '/api/greetings/config') {
+          if (!isConsoleAdminRequestV2(req)) { sendJson({ ok: false, error: '仅控制台可用' }, 403); return; }
+          const body = await readBody();
+          const defaultTarget = cfg.ownerQQ ? `private:${cfg.ownerQQ}` : '';
+          const norm = normalizeGreetingsConfig(body, defaultTarget);
+          const disk = readJsonSafe(CONFIG_FILE, {});
+          disk.greetings = norm;
+          cfg.greetings = norm;
+          atomicWriteJson(CONFIG_FILE, disk);
+          log(`[greetings] 控制台已更新定时问候配置：enabled=${norm.enabled} target=${norm.target}`);
+          sendJson({ ok: true, config: norm });
+          return;
+        }
+        if (req.method === 'POST' && url.pathname === '/api/greetings/test') {
+          if (!isConsoleAdminRequestV2(req)) { sendJson({ ok: false, error: '仅控制台可用' }, 403); return; }
+          const body = await readBody();
+          const defaultTarget = cfg.ownerQQ ? `private:${cfg.ownerQQ}` : '';
+          const gCfg = normalizeGreetingsConfig(cfg.greetings, defaultTarget);
+          const slotName = body.slot === 'night' ? 'night' : 'morning';
+          const slot = gCfg[slotName];
+          if (!gCfg.target) { sendJson({ ok: false, error: '请先填写发送目标' }, 400); return; }
+          if (!slot?.text) { sendJson({ ok: false, error: '问候语内容为空' }, 400); return; }
+          try {
+            if (slot.modality === 'voice') {
+              const ttsCfg = cfg.socialV2?.voice?.tts || {};
+              const route = ttsCfg.route === 'local' ? 'local' : 'cloud';
+              const ttsBaseUrl = String(ttsCfg.endpoints?.[route] || (route === 'local' ? 'http://127.0.0.1:8765' : 'http://127.0.0.1:8767'));
+              const activeVoice = String(ttsCfg.voice || '').trim();
+              const profiles = normalizeVoiceProfiles(cfg.socialV2?.voice?.profiles);
+              const rateKey = activeVoice || (listCloudVoices(ttsCfg.serviceDir || '')[0]?.id || 'default');
+              const voiceRate = profiles[rateKey]?.rate ?? 1.0;
+              const synth = await synthesizeToFile({
+                text: slot.text,
+                voice: activeVoice,
+                style: Math.abs(voiceRate - 1.0) > 0.01 ? { rate: voiceRate } : null,
+                baseUrl: ttsBaseUrl,
+                timeoutMs: Number(ttsCfg.timeoutMs) || 60000,
+                outDir: path.join(STATE_DIR, 'voice-tts')
+              });
+              voiceUsageStore.record({ text: slot.text, cached: synth.cached === true, route, pricePerKChar: currentPricePerKChar() });
+              await sendVoiceV2(gCfg.target, synth.path, { guard: false, audit: true });
+            } else {
+              await sendToQQ(gCfg.target, slot.text);
+            }
+            sendJson({ ok: true, target: gCfg.target, modality: slot.modality, text: slot.text });
+          } catch (error) {
+            sendJson({ ok: false, error: String(error?.message ?? error) }, 500);
+          }
+          return;
+        }
+
+        // ── 功能 3：明日方舟 PRTS Wiki 只读资料 API ──────────────────────────
+        if (req.method === 'GET' && url.pathname === '/api/arknights/status') {
+          if (!isConsoleAdminRequestV2(req)) { sendJson({ ok: false, error: '仅控制台可用' }, 403); return; }
+          sendJson({ ok: true, enabled: cfg.arknights?.enabled !== false });
+          return;
+        }
+        if (req.method === 'POST' && url.pathname === '/api/arknights/config') {
+          if (!isConsoleAdminRequestV2(req)) { sendJson({ ok: false, error: '仅控制台可用' }, 403); return; }
+          const body = await readBody();
+          const disk = readJsonSafe(CONFIG_FILE, {});
+          disk.arknights = { enabled: body.enabled !== false };
+          cfg.arknights = disk.arknights;
+          atomicWriteJson(CONFIG_FILE, disk);
+          sendJson({ ok: true, enabled: cfg.arknights.enabled });
+          return;
+        }
+        if (req.method === 'POST' && url.pathname === '/api/arknights/test') {
+          if (!isConsoleAdminRequestV2(req)) { sendJson({ ok: false, error: '仅控制台可用' }, 403); return; }
+          const body = await readBody();
+          try {
+            const allowFakeIp = cfg.webFetch?.allowFakeIp === true;
+            const out = body.action === 'search'
+              ? await searchPrts(body.query, { limit: 8, allowFakeIp })
+              : await readPrtsPage(body.query, { section: body.section, maxChars: 4500, allowFakeIp });
+            sendJson(out);
+          } catch (error) {
+            sendJson({ ok: false, error: String(error?.message ?? error) }, 502);
+          }
+          return;
+        }
+        if (req.method === 'POST' && (url.pathname === '/api/socialV2/arknights/search' || url.pathname === '/api/socialV2/arknights/wiki')) {
+          const body = await readBody();
+          const key = String(body.key ?? '').trim();
+          const token = String(body.token ?? req.headers['x-agent-token'] ?? '').trim();
+          if (!key || !token || !agentTokenOk(key, token)) { sendJson({ ok: false, error: 'agent token 无效' }, 403); return; }
+          if (!v2SessionAllowed(key)) { sendJson({ ok: false, error: '目标不在白名单内' }, 403); return; }
+          if (cfg.arknights?.enabled === false) { sendJson({ ok: false, error: 'PRTS 资料速查工具已在控制台关闭' }, 403); return; }
+          try {
+            const allowFakeIp = cfg.webFetch?.allowFakeIp === true;
+            const out = url.pathname.endsWith('/search')
+              ? await searchPrts(body.query, { limit: body.limit, allowFakeIp })
+              : await readPrtsPage(body.title, { section: body.section, maxChars: body.maxChars, allowFakeIp });
+            sendJson(out);
+          } catch (error) {
+            sendJson({ ok: false, error: String(error?.message ?? error) }, 502);
+          }
+          return;
+        }
+
+        // ── 功能 5：一键备份与系统健康体检 API ───────────────────────────────
+        if (req.method === 'GET' && url.pathname === '/api/backup/status') {
+          if (!isConsoleAdminRequestV2(req)) { sendJson({ ok: false, error: '仅控制台可用' }, 403); return; }
+          const diaryRoot = process.env.QQ_BRIDGE_DIARY_ROOT || '';
+          const modSnap = typeof moduleRegistry?.snapshot === 'function' ? moduleRegistry.snapshot() : [];
+          const health = await buildHealthReport({
+            dshReady,
+            botReady,
+            cfg,
+            stateDir: STATE_DIR,
+            diaryRoot,
+            moduleStates: modSnap
+          });
+          sendJson({
+            ok: true,
+            config: normalizeBackupConfig(cfg.backup),
+            health,
+            backups: listBackups(STATE_DIR)
+          });
+          return;
+        }
+        if (req.method === 'POST' && url.pathname === '/api/backup/config') {
+          if (!isConsoleAdminRequestV2(req)) { sendJson({ ok: false, error: '仅控制台可用' }, 403); return; }
+          const body = await readBody();
+          const norm = normalizeBackupConfig(body);
+          const disk = readJsonSafe(CONFIG_FILE, {});
+          disk.backup = norm;
+          cfg.backup = norm;
+          atomicWriteJson(CONFIG_FILE, disk);
+          sendJson({ ok: true, config: norm });
+          return;
+        }
+        if (req.method === 'POST' && url.pathname === '/api/backup/run') {
+          if (!isConsoleAdminRequestV2(req)) { sendJson({ ok: false, error: '仅控制台可用' }, 403); return; }
+          try {
+            const bCfg = normalizeBackupConfig(cfg.backup);
+            const result = runBackup({
+              configFile: CONFIG_FILE,
+              stateDir: STATE_DIR,
+              diaryRoot: process.env.QQ_BRIDGE_DIARY_ROOT || '',
+              keep: bCfg.keep
+            });
+            log(`[backup] 核心数据备份完成：${result.id}（${result.files} 文件）`);
+            sendJson(result);
+          } catch (error) {
+            sendJson({ ok: false, error: String(error?.message ?? error) }, 500);
+          }
+          return;
+        }
+
         // ── 语音发送（操作者通道：CLI / 控制台，凭 consoleToken） ──────────────
         //
         // 与 /api/send/* 的 agent 通道分开：操作者可能不在任何 QQ 会话里，
@@ -11676,10 +11902,15 @@ async function main() {
                 || ttsCfg.baseUrl
                 || (route === 'local' ? 'http://127.0.0.1:8765' : 'http://127.0.0.1:8767')
               );
+              const activeVoice = String(body.voice || ttsCfg.voice || '').trim();
+              const profiles = normalizeVoiceProfiles(cfg.socialV2?.voice?.profiles);
+              const rateKey = activeVoice || (listCloudVoices(ttsCfg.serviceDir || '')[0]?.id || 'default');
+              const voiceRate = profiles[rateKey]?.rate ?? 1.0;
               const synth = await synthesizeToFile({
                 text: sayText,
                 character: String(body.character || ttsCfg.character || ''),
-                voice: String(body.voice || ''),
+                voice: activeVoice,
+                style: Math.abs(voiceRate - 1.0) > 0.01 ? { rate: voiceRate } : null,
                 baseUrl: ttsBaseUrl,
                 timeoutMs: Number(ttsCfg.timeoutMs) || 60000,
                 outDir: path.join(STATE_DIR, 'voice-tts')
@@ -11820,10 +12051,15 @@ async function main() {
                 || cfg.socialV2?.voice?.tts?.baseUrl
                 || (ttsRoute === 'local' ? 'http://127.0.0.1:8765' : 'http://127.0.0.1:8767')
               );
+              const activeVoice = String(body.voice || cfg.socialV2?.voice?.tts?.voice || '').trim();
+              const profiles = normalizeVoiceProfiles(cfg.socialV2?.voice?.profiles);
+              const rateKey = activeVoice || (listCloudVoices(cfg.socialV2?.voice?.tts?.serviceDir || '')[0]?.id || 'default');
+              const voiceRate = profiles[rateKey]?.rate ?? 1.0;
               ttsResult = await synthesizeToFile({
                 text: sayText,
                 character: String(body.character || cfg.socialV2?.voice?.tts?.character || ''),
-                voice: String(body.voice || ''),
+                voice: activeVoice,
+                style: Math.abs(voiceRate - 1.0) > 0.01 ? { rate: voiceRate } : null,
                 baseUrl: ttsBaseUrl,
                 timeoutMs: Number(cfg.socialV2?.voice?.tts?.timeoutMs) || 60000,
                 outDir: path.join(STATE_DIR, 'voice-tts')
@@ -19591,6 +19827,75 @@ ${promptText}`;
   startDshWatch();
   startSnowlumaWatch();
   startConsoleServer();
+
+  // ── 定时调度器：早晚安/纪念日问候 + 每日自动本地备份（每 60 秒检查） ──────
+  const scheduledGreetingsStore = createGreetingsStore(STATE_DIR);
+  const scheduledVoiceUsageStore = createVoiceUsageStore(STATE_DIR);
+  let lastAutoBackupDay = '';
+  setInterval(async () => {
+    try {
+      const bCfg = normalizeBackupConfig(cfg.backup);
+      const today = backupBeijingDay();
+      if (bCfg.autoDaily && lastAutoBackupDay !== today) {
+        const existing = listBackups(STATE_DIR);
+        const hasToday = existing.some((b) => b.id.startsWith(`backup-${today}_`));
+        if (!hasToday) {
+          const res = runBackup({
+            configFile: CONFIG_FILE,
+            stateDir: STATE_DIR,
+            diaryRoot: process.env.QQ_BRIDGE_DIARY_ROOT || '',
+            keep: bCfg.keep
+          });
+          log(`[backup] 每日自动备份完成：${res.id}（${res.files} 文件）`);
+        }
+        lastAutoBackupDay = today;
+      }
+    } catch (error) {
+      log(`[backup] 自动备份异常：${error?.message ?? error}`);
+    }
+
+    if (!botReady) return;
+    try {
+      const defaultTarget = cfg.ownerQQ ? `private:${cfg.ownerQQ}` : '';
+      const gCfg = normalizeGreetingsConfig(cfg.greetings, defaultTarget);
+      if (!gCfg.enabled || !gCfg.target) return;
+      const st = socialV2.conversations.get(gCfg.target);
+      const lastChatAt = Math.max(Number(st?.lastIncomingAt) || 0, Number(st?.lastAiReplyAt) || 0);
+      const dueList = findDueGreetings({ config: gCfg, store: scheduledGreetingsStore, now: Date.now(), lastChatAt });
+      for (const item of dueList) {
+        try {
+          if (item.modality === 'voice') {
+            const ttsCfg = cfg.socialV2?.voice?.tts || {};
+            const route = ttsCfg.route === 'local' ? 'local' : 'cloud';
+            const ttsBaseUrl = String(ttsCfg.endpoints?.[route] || (route === 'local' ? 'http://127.0.0.1:8765' : 'http://127.0.0.1:8767'));
+            const activeVoice = String(ttsCfg.voice || '').trim();
+            const profiles = normalizeVoiceProfiles(cfg.socialV2?.voice?.profiles);
+            const rateKey = activeVoice || (listCloudVoices(ttsCfg.serviceDir || '')[0]?.id || 'default');
+            const voiceRate = profiles[rateKey]?.rate ?? 1.0;
+            const synth = await synthesizeToFile({
+              text: item.text,
+              voice: activeVoice,
+              style: Math.abs(voiceRate - 1.0) > 0.01 ? { rate: voiceRate } : null,
+              baseUrl: ttsBaseUrl,
+              timeoutMs: Number(ttsCfg.timeoutMs) || 60000,
+              outDir: path.join(STATE_DIR, 'voice-tts')
+            });
+            const price = Number(cfg.socialV2?.voice?.cloud?.pricePerKChar) || 0;
+            scheduledVoiceUsageStore.record({ text: item.text, cached: synth.cached === true, route, pricePerKChar: price });
+            await sendVoiceV2(item.target, synth.path, { guard: false, audit: true });
+          } else {
+            await sendToQQ(item.target, item.text);
+          }
+          scheduledGreetingsStore.markSent(item.slotKey, item.day, { target: item.target, modality: item.modality, text: item.text });
+          log(`[greetings] 已自动发送 ${item.slotKey}（${item.modality}）→ ${item.target}`);
+        } catch (err) {
+          log(`[greetings] 发送 ${item.slotKey} 失败：${err?.message ?? err}`);
+        }
+      }
+    } catch (error) {
+      log(`[greetings] 调度检查异常：${error?.message ?? error}`);
+    }
+  }, 60000).unref();
 
   // C5 的写入许可（permit）listener 已随人工审批一起退役，不再启动（3212 不再监听）。
   // 原因链见模块顶部「写入许可已退役」注释：没有审批 broker 就没有「已批准记录」，

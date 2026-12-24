@@ -33,6 +33,7 @@ export function create(ctx = {}) {
             '/api/voice/tts/status',
             '/api/voice/tts/config',
             '/api/voice/tts/volcano',
+            '/api/voice/tts/voices',
             '/api/voice/tts/usage/reset',
             '/api/voice/tts/start',
             '/api/voice/tts/restart',
