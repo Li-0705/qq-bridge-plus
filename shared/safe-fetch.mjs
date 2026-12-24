@@ -565,7 +565,10 @@ export async function safeFetchBuffer(urlString, maxBytes = 4 * 1024 * 1024, opt
   if (signal?.aborted) throw new Error('图片下载已取消');
   const MAX_REDIRECTS = 5;
   let extraHeaders = normalizeHeaderOverrides(opts?.headers);
-  let { url, ip } = await validateFetchUrl(urlString);
+  const addressOpts = {
+    allowFakeIp: opts?.allowFakeIp === true,
+  };
+  let { url, ip } = await validateFetchUrl(urlString, addressOpts);
   if (signal?.aborted) throw new Error('图片下载已取消');
   const origin = url.origin;
   for (let i = 0; i <= MAX_REDIRECTS; i++) {
@@ -574,7 +577,7 @@ export async function safeFetchBuffer(urlString, maxBytes = 4 * 1024 * 1024, opt
       if (opts?.allowRedirect === false) throw new Error('图片重定向不允许');
       if (!result.redirect) throw new Error(`重定向缺少 Location: ${result.statusCode}`);
       const next = new URL(result.redirect, url).toString();
-      ({ url, ip } = await validateFetchUrl(next));
+      ({ url, ip } = await validateFetchUrl(next, addressOpts));
       if (signal?.aborted) throw new Error('图片下载已取消');
       if (url.origin !== origin) extraHeaders = null;
       continue;

@@ -97,7 +97,7 @@ export function planTeamPatchDeployment({ versionInfo, archive, env = process.en
   if (/^0\.(?:1\.(?:[7-9]|[1-9]\d+)|2\.0)(?:[-+].*)?$/.test(version)) {
     return { deploy: false, forced: false, version, reason: 'DSH ' + version + ' 早于此 Team 适配' };
   }
-  const rc2 = version === RC2;
+  const rc2 = /^0\.3\.0(?:-rc\.\d+)?$/.test(version);
   if (!rc2 && !/^0\.2\.[12](?:[-+].*)?$/.test(version)) return BLOCKED('未支持的 DSH Team 版本 ' + version);
   if (envEnabled(env, SKIP_ENV) || envEnabled(env, FORCE_ENV)) {
     return BLOCKED('不允许跳过或强制覆盖 Team 适配；请取消 ' + SKIP_ENV + ' 和 ' + FORCE_ENV);

@@ -289,7 +289,7 @@ function supportsToolsVersion(version) {
   const parsed = /^0\.(2|3)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.exec(version);
   if (!parsed) return false;
   const [, minor, patch, prerelease] = parsed;
-  if (minor === '3') return patch === '0' && prerelease === 'rc.2';
+  if (minor === '3') return patch === '0' && (!prerelease || /^rc\.\d+$/.test(prerelease));
   if (!Number.isSafeInteger(Number(patch)) || Number(patch) < 2) return false;
   if (prerelease === undefined) return true;
   return patch === '2' && !prerelease.split('.').some(id => /^0\d+$/.test(id));

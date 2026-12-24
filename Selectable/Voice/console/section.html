@@ -1,0 +1,72 @@
+<section id="section-voice" data-page="voice" class="card span-all">
+      <template data-nav-icon>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18" display="block" focusable="false" fill="currentColor">
+          <path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3zm5-3a1 1 0 1 0-2 0 3 3 0 1 1-6 0 1 1 0 1 0-2 0 5 5 0 0 0 4 4.9V19H9a1 1 0 1 0 0 2h6a1 1 0 1 0 0-2h-2v-3.1A5 5 0 0 0 17 11z"/>
+        </svg>
+      </template>
+      <h2 data-note="云端实时 TTS 与 QQ 语音发送">语音</h2>
+      <div class="meta"><b>云端实时合成：</b>支持让阿米娅直接把回复合成语音条发到 QQ（默认走火山豆包声音复刻 2.0 <code>127.0.0.1:8767</code>），同时兼容本地预录语音库。配置保存后<b>立即生效</b>。</div>
+
+      <details class="settings-group" open><summary>引擎状态与开关</summary><div class="settings-content">
+        <div class="tool-log-table" id="voiceTtsStatusTable" style="margin-bottom:10px">加载中…</div>
+        <div class="row" style="margin-bottom:12px">
+          <button id="voiceTtsRefresh" type="button" class="btn-secondary">刷新状态</button>
+          <button id="voiceTtsStartCloud" type="button">一键启动云端语音 (8767)</button>
+          <span class="meta" id="voiceTtsStartMsg"></span>
+        </div>
+
+        <div class="v2-tool-list">
+          <label class="v2-tool-item"><input type="checkbox" id="voiceTtsEnabled"> <span><b>启用语音功能（socialV2.voice.enabled）</b><span class="meta">控制 AI 是否允许使用语音能力</span></span></label>
+          <label class="v2-tool-item"><input type="checkbox" id="voiceTtsSendTool"> <span><b>允许 AI 调用 qq_send_voice</b><span class="meta">允许阿米娅在聊天里主动或按要求发送语音条</span></span></label>
+        </div>
+
+        <div class="row" style="margin-top:10px;gap:12px;flex-wrap:wrap">
+          <label style="flex:0 0 auto">合成路由
+            <select id="voiceTtsRoute">
+              <option value="cloud">云端语音 (8767)</option>
+              <option value="local">本地语音 (8765)</option>
+            </select>
+          </label>
+          <label style="flex:1 1 220px">云端地址
+            <input type="text" id="voiceTtsCloudUrl" placeholder="http://127.0.0.1:8767">
+          </label>
+          <label style="flex:1 1 220px">本地地址
+            <input type="text" id="voiceTtsLocalUrl" placeholder="http://127.0.0.1:8765">
+          </label>
+        </div>
+
+        <div class="row" style="margin-top:10px;gap:12px;flex-wrap:wrap">
+          <label style="flex:0 0 130px">默认音量增益
+            <input type="number" id="voiceTtsVolume" min="0.2" max="3" step="0.1" value="1">
+          </label>
+          <label style="flex:0 0 130px">每分钟上限
+            <input type="number" id="voiceTtsMaxPerMin" min="1" max="60" step="1" value="2">
+          </label>
+          <label style="flex:0 0 130px">每小时上限
+            <input type="number" id="voiceTtsMaxPerHour" min="1" max="600" step="1" value="10">
+          </label>
+        </div>
+
+        <div class="row" style="margin-top:12px">
+          <button id="voiceTtsSave" type="button">保存设置</button>
+          <span class="meta" id="voiceTtsSaveMsg"></span>
+        </div>
+      </div></details>
+
+      <details class="settings-group" open><summary>语音合成试听与 QQ 实发测试</summary><div class="settings-content">
+        <div class="row" style="gap:10px;flex-wrap:wrap">
+          <label style="flex:2 1 320px">测试台词（可带 [温柔] [笑] [小声] 等语气标记）
+            <input type="text" id="voiceTtsTestText" value="你好，这是一条语音测试">
+          </label>
+          <label style="flex:1 1 190px">发送目标（如 private:QQ号 或 group:群号）
+            <input type="text" id="voiceTtsTestTarget" placeholder="private:100001">
+          </label>
+        </div>
+        <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">
+          <button id="voiceTtsPreviewBtn" type="button" class="btn-secondary">浏览器试听合成</button>
+          <button id="voiceTtsSendTestBtn" type="button">发送测试语音到 QQ</button>
+          <span class="meta" id="voiceTtsTestMsg"></span>
+        </div>
+        <audio id="voiceTtsPlayer" controls style="display:none;margin-top:10px;width:100%;max-width:420px"></audio>
+      </div></details>
+    </section>

@@ -42,6 +42,7 @@ import { createQuotaNoticeRuntime } from './quota-notice-runtime.js';
 import { looksLikeUnfinished } from './v2-wait.js';
 import { compactModelMessage } from './qq-model-view.js';
 import { safeFetchBuffer, looksLikeImageBuffer } from './safe-fetch.js';
+import { synthesizeToFile } from './voice-tts.js';
 // 喂模型前的媒体归一化。只在三个「喂模型」出口调用（resolveMediaList / fetchMediaData /
 // /api/socialV2/sticker-image）；收藏链（collectStickerV2 → add_custom_face）一律用原始字节。
 import { MEDIA_DEFAULTS, normalizeImageForModel } from './media-normalize.js';
@@ -940,6 +941,11 @@ function loadConfig() {
   // 默认关闭：不写该键时 cfg 不新增任何字段，行为与改动前完全一致。
   if (file !== null && file !== undefined && Object.prototype.hasOwnProperty.call(file, 'webFetch')) {
     cfg.webFetch = file.webFetch;
+  }
+  if (file?.socialV2?.voice?.tts && typeof file.socialV2.voice.tts === 'object') {
+    cfg.socialV2 = cfg.socialV2 || {};
+    cfg.socialV2.voice = cfg.socialV2.voice || {};
+    cfg.socialV2.voice.tts = file.socialV2.voice.tts;
   }
   if (!cfg.dsh.authToken) cfg.dsh.authToken = discoverDshLaunchToken();
   roleInjectMaxChars = applyRoleInjectLimit(cfg.role.maxInjectChars);
@@ -4528,7 +4534,7 @@ async function main() {
     let image;
     try {
       // 显式传上限。不传就走 safeFetchBuffer 的默认 4MiB，而 QQ 表情动图经常超过这个数。
-      image = await safeFetchBuffer(url, MAX_MEDIA_BYTES);
+      image = await safeFetchBuffer(url, MAX_MEDIA_BYTES, { allowFakeIp: cfg.webFetch?.allowFakeIp === true });
     } catch (error) {
       throw new Error(`表情 ${entry.id} 的图片地址不合法，已拒绝发送：${error?.message ?? error}`);
     }
@@ -11279,7 +11285,7 @@ async function main() {
           if (req.headers['x-agent-token'] && !v2ToolEnabled('getStickerImage')) { sendJson({ ok: false, error: '工具未启用：qq_get_sticker_image' }, 403); return; }
           try {
             const entry = await getStickerImageData(stickerId);
-            const fetched = await safeFetchBuffer(entry.url, MAX_MEDIA_BYTES);
+            const fetched = await safeFetchBuffer(entry.url, MAX_MEDIA_BYTES, { allowFakeIp: cfg.webFetch?.allowFakeIp === true });
             const dims = getImageDimensions(fetched.buffer);
             if (dims && dims.width * dims.height > MAX_MEDIA_PIXELS) {
               sendJson({ ok: false, error: `表情图片像素超限（${dims.width}x${dims.height}），已拒绝` }, 400);
@@ -11368,6 +11374,146 @@ async function main() {
           }
           return;
         }
+        // ── 语音 / 云端 TTS 控制台专栏 API ───────────────────────────────────
+        if (req.method === 'GET' && url.pathname === '/api/voice/tts/status') {
+          if (!isConsoleAdminRequestV2(req)) { sendJson({ ok: false, error: '仅控制台可用' }, 403); return; }
+          const v = voiceCfg();
+          const tts = cfg.socialV2?.voice?.tts || {};
+          const route = tts.route === 'local' ? 'local' : 'cloud';
+          const cloudUrl = String(tts.endpoints?.cloud || 'http://127.0.0.1:8767');
+          const localUrl = String(tts.endpoints?.local || 'http://127.0.0.1:8765');
+          const probePort = async (baseUrl) => {
+            try {
+              const r = await fetch(baseUrl, { signal: AbortSignal.timeout(1200) });
+              return r.status > 0;
+            } catch {
+              return false;
+            }
+          };
+          const [cloudOnline, localOnline] = await Promise.all([probePort(cloudUrl), probePort(localUrl)]);
+          sendJson({
+            ok: true,
+            enabled: v.enabled === true,
+            sendVoiceTool: cfg.socialV2?.tools?.sendVoice !== false,
+            ownerQQ: cfg.ownerQQ ? String(cfg.ownerQQ) : '',
+            defaultTarget: cfg.ownerQQ ? `private:${cfg.ownerQQ}` : '',
+            defaultVolume: v.defaultVolume,
+            maxPerMinute: v.maxPerMinute,
+            maxPerHour: v.maxPerHour,
+            ffmpegPath: v.ffmpegPath || '',
+            tts: {
+              enabled: tts.enabled !== false,
+              route,
+              timeoutMs: Number(tts.timeoutMs) || 60000,
+              cloudUrl,
+              localUrl,
+              cloudOnline,
+              localOnline
+            }
+          });
+          return;
+        }
+        if (req.method === 'POST' && url.pathname === '/api/voice/tts/config') {
+          if (!isConsoleAdminRequestV2(req)) { sendJson({ ok: false, error: '仅控制台可用' }, 403); return; }
+          const body = await readBody();
+          const disk = readJsonSafe(CONFIG_FILE, {});
+          disk.socialV2 = disk.socialV2 || {};
+          disk.socialV2.tools = disk.socialV2.tools || {};
+          disk.socialV2.voice = disk.socialV2.voice || {};
+          disk.socialV2.voice.tts = disk.socialV2.voice.tts || { enabled: true, route: 'cloud', timeoutMs: 60000, endpoints: { local: 'http://127.0.0.1:8765', cloud: 'http://127.0.0.1:8767' } };
+          disk.socialV2.voice.tts.endpoints = disk.socialV2.voice.tts.endpoints || {};
+
+          if (typeof body.enabled === 'boolean') {
+            disk.socialV2.voice.enabled = body.enabled;
+            cfg.socialV2.voice.enabled = body.enabled;
+          }
+          if (typeof body.sendVoiceTool === 'boolean') {
+            disk.socialV2.tools.sendVoice = body.sendVoiceTool;
+            cfg.socialV2.tools.sendVoice = body.sendVoiceTool;
+          }
+          if (body.route === 'cloud' || body.route === 'local') {
+            disk.socialV2.voice.tts.route = body.route;
+          }
+          if (typeof body.cloudUrl === 'string' && body.cloudUrl.trim()) {
+            disk.socialV2.voice.tts.endpoints.cloud = body.cloudUrl.trim();
+          }
+          if (typeof body.localUrl === 'string' && body.localUrl.trim()) {
+            disk.socialV2.voice.tts.endpoints.local = body.localUrl.trim();
+          }
+          if (Number.isFinite(Number(body.defaultVolume)) && Number(body.defaultVolume) > 0 && Number(body.defaultVolume) <= 3) {
+            disk.socialV2.voice.defaultVolume = Number(body.defaultVolume);
+            cfg.socialV2.voice.defaultVolume = Number(body.defaultVolume);
+          }
+          if (Number.isInteger(Number(body.maxPerMinute)) && Number(body.maxPerMinute) >= 1 && Number(body.maxPerMinute) <= 60) {
+            disk.socialV2.voice.maxPerMinute = Number(body.maxPerMinute);
+            cfg.socialV2.voice.maxPerMinute = Number(body.maxPerMinute);
+          }
+          if (Number.isInteger(Number(body.maxPerHour)) && Number(body.maxPerHour) >= 1 && Number(body.maxPerHour) <= 600) {
+            disk.socialV2.voice.maxPerHour = Number(body.maxPerHour);
+            cfg.socialV2.voice.maxPerHour = Number(body.maxPerHour);
+          }
+          cfg.socialV2.voice.tts = disk.socialV2.voice.tts;
+          atomicWriteJson(CONFIG_FILE, disk);
+          log(`[voice] 控制台已更新语音配置：enabled=${cfg.socialV2.voice.enabled} sendVoice=${cfg.socialV2.tools.sendVoice} route=${cfg.socialV2.voice.tts.route}`);
+          sendJson({ ok: true });
+          return;
+        }
+        if (req.method === 'POST' && url.pathname === '/api/voice/tts/start') {
+          if (!isConsoleAdminRequestV2(req)) { sendJson({ ok: false, error: '仅控制台可用' }, 403); return; }
+          const vcDir = String(cfg.socialV2?.voice?.tts?.serviceDir || process.env.QQ_BRIDGE_VOICE_CLOUD_DIR || '').trim();
+          if (!vcDir) {
+            sendJson({ ok: false, error: '未配置云端语音服务目录（请在 config.json 的 socialV2.voice.tts.serviceDir 中指定）' }, 400);
+            return;
+          }
+          const py = path.join(vcDir, '.venv', 'Scripts', 'pythonw.exe');
+          if (!fs.existsSync(py)) {
+            sendJson({ ok: false, error: '未找到云端语音运行环境：' + py }, 404);
+            return;
+          }
+          try {
+            const child = spawn(py, ['-m', 'voxd', '--config', 'config.toml'], {
+              cwd: vcDir,
+              detached: true,
+              stdio: 'ignore',
+              windowsHide: true
+            });
+            child.unref();
+            log('[voice] 控制台已触发启动云端语音服务 (127.0.0.1:8767)');
+            sendJson({ ok: true, message: '已后台拉起云端语音服务，约 10 秒后就绪' });
+          } catch (error) {
+            sendJson({ ok: false, error: String(error?.message ?? error) }, 500);
+          }
+          return;
+        }
+        if (req.method === 'POST' && url.pathname === '/api/voice/tts/preview') {
+          if (!isConsoleAdminRequestV2(req)) { sendJson({ ok: false, error: '仅控制台可用' }, 403); return; }
+          const body = await readBody();
+          const sayText = String(body.text || '').trim();
+          if (!sayText) { sendJson({ ok: false, error: '请输入要试听的文字' }, 400); return; }
+          try {
+            const ttsCfg = cfg.socialV2?.voice?.tts || {};
+            const route = (body.route === 'local' || body.route === 'cloud') ? body.route : (ttsCfg.route === 'local' ? 'local' : 'cloud');
+            const ttsBaseUrl = String(ttsCfg.endpoints?.[route] || (route === 'local' ? 'http://127.0.0.1:8765' : 'http://127.0.0.1:8767'));
+            const synth = await synthesizeToFile({
+              text: sayText,
+              baseUrl: ttsBaseUrl,
+              timeoutMs: Number(ttsCfg.timeoutMs) || 60000,
+              outDir: path.join(STATE_DIR, 'voice-tts')
+            });
+            const buf = fs.readFileSync(synth.path);
+            res.writeHead(200, {
+              'Content-Type': 'audio/wav',
+              'Content-Length': String(buf.length),
+              'X-Duration-Ms': String(synth.durationMs || 0),
+              'Cache-Control': 'no-store'
+            });
+            res.end(buf);
+          } catch (error) {
+            sendJson({ ok: false, error: `语音合成失败：${error?.message ?? error}` }, 502);
+          }
+          return;
+        }
+
         // ── 语音发送（操作者通道：CLI / 控制台，凭 consoleToken） ──────────────
         //
         // 与 /api/send/* 的 agent 通道分开：操作者可能不在任何 QQ 会话里，
@@ -11400,12 +11546,37 @@ async function main() {
             }, 403);
             return;
           }
+          const sayText = typeof body.text === 'string' ? body.text.trim() : '';
           let resolved;
-          try {
-            resolved = resolveVoicePathForOperator(body.file ?? body.path ?? '');
-          } catch (error) {
-            sendJson({ ok: false, error: error?.message ?? String(error) }, 400);
-            return;
+          if (sayText) {
+            try {
+              const ttsCfg = cfg.socialV2?.voice?.tts || {};
+              const route = (body.route === 'local' || body.route === 'cloud') ? body.route : (ttsCfg.route === 'local' ? 'local' : 'cloud');
+              const ttsBaseUrl = String(
+                ttsCfg.endpoints?.[route]
+                || ttsCfg.baseUrl
+                || (route === 'local' ? 'http://127.0.0.1:8765' : 'http://127.0.0.1:8767')
+              );
+              const synth = await synthesizeToFile({
+                text: sayText,
+                character: String(body.character || ttsCfg.character || ''),
+                voice: String(body.voice || ''),
+                baseUrl: ttsBaseUrl,
+                timeoutMs: Number(ttsCfg.timeoutMs) || 60000,
+                outDir: path.join(STATE_DIR, 'voice-tts')
+              });
+              resolved = { path: synth.path, via: `tts:${route}` };
+            } catch (error) {
+              sendJson({ ok: false, error: `语音合成失败：${error?.message ?? error}` }, 502);
+              return;
+            }
+          } else {
+            try {
+              resolved = resolveVoicePathForOperator(body.file ?? body.path ?? '');
+            } catch (error) {
+              sendJson({ ok: false, error: error?.message ?? String(error) }, 400);
+              return;
+            }
           }
           // 音量参数先校验（写错了当场告诉你，不要等到发的时候才炸）
           try {
@@ -11506,16 +11677,70 @@ async function main() {
             sendJson({ ok: false, error: '目标不在当前模式允许范围内' }, 403);
             return;
           }
-          // 只要名字（解析）不要内容（预览）：dry-run 也必须经过与真发相同的解析与校验。
-          let resolved;
-          try {
-            resolved = resolveVoicePathForV2(body.voice ?? body.file ?? '');
-          } catch (error) {
-            sendJson({ ok: false, error: error?.message ?? String(error) }, 400);
-            return;
+          const sayText = typeof body.text === 'string' ? body.text.trim() : '';
+          let resolved = null;
+          let ttsResult = null;
+          if (!sayText) {
+            // 只要名字（解析）不要内容（预览）：dry-run 也必须经过与真发相同的解析与校验。
+            try {
+              resolved = resolveVoicePathForV2(body.voice ?? body.file ?? '');
+            } catch (error) {
+              sendJson({ ok: false, error: error?.message ?? String(error) }, 400);
+              return;
+            }
           }
           try {
             voiceBudgetCheck(key, voice);
+            if (sayText) {
+              const ttsBaseUrl = String(
+                cfg.socialV2?.voice?.tts?.endpoints?.[cfg.socialV2?.voice?.tts?.route || 'cloud']
+                || cfg.socialV2?.voice?.tts?.baseUrl
+                || 'http://127.0.0.1:8767'
+              );
+              ttsResult = await synthesizeToFile({
+                text: sayText,
+                character: String(body.character || cfg.socialV2?.voice?.tts?.character || ''),
+                voice: String(body.voice || ''),
+                baseUrl: ttsBaseUrl,
+                timeoutMs: Number(cfg.socialV2?.voice?.tts?.timeoutMs) || 60000,
+                outDir: path.join(STATE_DIR, 'voice-tts')
+              });
+              if (body.dryRun === true) {
+                const probe = await inspectAudio(ttsResult.path, { maxBytes: voice.maxBytes, maxSeconds: voice.maxSeconds });
+                if (!probe.ok) { sendJson({ ok: false, error: probe.error }, 400); return; }
+                sendJson({ ok: true, dryRun: true, key, file: ttsResult.path, detail: describeAudio(probe), tts: true });
+                return;
+              }
+              const sent = await sendVoiceV2(key, ttsResult.path, {
+                guard: true,
+                audit: true,
+                audio: (body.volume !== undefined || body.normalize === true || body.loudness !== undefined)
+                  ? { volume: body.volume, normalize: body.normalize === true, loudness: body.loudness }
+                  : null
+              });
+              voiceBudgetCommit(key);
+              const label = body.label ? String(body.label).slice(0, 100) : `[语音] ${sayText.slice(0, 60)}`;
+              recordVoiceSentV2(key, sent, label);
+              log(`[voice] (AI TTS) ${key} 已发送语音 (${sent.detail}, messageId=${sent.messageId ?? '?'})`);
+              appendActivity(`${key} [voice] (AI TTS) 发送语音: ${sayText.slice(0, 40)}`);
+              const verification = body.verify === false ? null : await verifyVoiceMessageSent(sent.messageId);
+              sendJson({
+                ok: true,
+                key,
+                tts: true,
+                text: sayText,
+                durationMs: ttsResult.durationMs,
+                cached: ttsResult.cached,
+                messageId: sent.messageId,
+                file: path.basename(sent.file || ttsResult.path),
+                detail: sent.detail,
+                audioProcessing: sent.audioProcessing,
+                verified: verification?.confirmed === true,
+                readback: null,
+                warnings: sent.warnings
+              });
+              return;
+            }
             if (body.dryRun === true) {
               const probe = await inspectAudio(resolved.path, { maxBytes: voice.maxBytes, maxSeconds: voice.maxSeconds });
               if (!probe.ok) { sendJson({ ok: false, error: probe.error }, 400); return; }
@@ -13908,7 +14133,7 @@ async function main() {
           }
         }
         if (obj.url) {
-          const fetched = await safeFetchBuffer(String(obj.url), MAX_MEDIA_BYTES);
+          const fetched = await safeFetchBuffer(String(obj.url), MAX_MEDIA_BYTES, { allowFakeIp: cfg.webFetch?.allowFakeIp === true });
           const dims = getImageDimensions(fetched.buffer);
           if (dims && dims.width * dims.height > MAX_MEDIA_PIXELS) {
             log(`get_image URL 图片像素超限，已跳过（${dims.width}x${dims.height}）`);
@@ -13937,7 +14162,7 @@ async function main() {
     // 其次直接用消息段里的 URL
     if (media.url) {
       try {
-        const fetched = await safeFetchBuffer(String(media.url), MAX_MEDIA_BYTES);
+        const fetched = await safeFetchBuffer(String(media.url), MAX_MEDIA_BYTES, { allowFakeIp: cfg.webFetch?.allowFakeIp === true });
         const dims = getImageDimensions(fetched.buffer);
         if (dims && dims.width * dims.height > MAX_MEDIA_PIXELS) {
           log(`图片 URL 像素超限，已跳过（${dims.width}x${dims.height}）`);
@@ -13960,7 +14185,7 @@ async function main() {
         const desc = face.q_des || (Array.isArray(face.emoji_name_alias) && face.emoji_name_alias[0]) || '';
         if (face.url) {
           try {
-            const fetched = await safeFetchBuffer(String(face.url), MAX_MEDIA_BYTES);
+            const fetched = await safeFetchBuffer(String(face.url), MAX_MEDIA_BYTES, { allowFakeIp: cfg.webFetch?.allowFakeIp === true });
             const dims = getImageDimensions(fetched.buffer);
             if (dims && dims.width * dims.height > MAX_MEDIA_PIXELS) {
               log(`表情图片像素超限，已跳过（${dims.width}x${dims.height}）`);
