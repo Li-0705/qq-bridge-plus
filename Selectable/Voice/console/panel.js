@@ -166,31 +166,20 @@
     if (!text) { setMsg('voiceTtsTestMsg', '请先输入测试台词', 'err'); return; }
     setMsg('voiceTtsTestMsg', '正在合成语音…');
     try {
-      var headers = { 'Content-Type': 'application/json', 'x-console-admin': '1' };
+      var r = await api('/api/voice/tts/preview', 'POST', { text: text, route: $('voiceTtsRoute').value });
       var tok = '';
       try { tok = localStorage.getItem('consoleToken') || ''; } catch (_) {}
-      if (tok) headers['x-console-token'] = tok;
-      var res = await fetch('/api/voice/tts/preview', {
-        method: 'POST',
-        headers: headers,
-        credentials: 'same-origin',
-        body: JSON.stringify({ text: text, route: $('voiceTtsRoute').value })
-      });
-      if (!res.ok) {
-        var errJson = await res.json().catch(function () { return {}; });
-        throw new Error(errJson.error || ('HTTP ' + res.status));
-      }
-      var blob = await res.blob();
-      if (lastAudioUrl) URL.revokeObjectURL(lastAudioUrl);
-      lastAudioUrl = URL.createObjectURL(blob);
+      var audioUrl = '/api/voice/tts/audio/' + encodeURIComponent(r.key) + '.wav?t=' + Date.now()
+        + (tok ? ('&token=' + encodeURIComponent(tok)) : '');
       var player = $('voiceTtsPlayer');
       if (player) {
-        player.src = lastAudioUrl;
+        player.src = audioUrl;
         player.style.display = 'block';
+        player.load();
         player.play().catch(function () {});
       }
-      var dur = res.headers.get('X-Duration-Ms') || '?';
-      var cached = res.headers.get('X-Cached') === '1' ? '，命中缓存' : '，云端新合成';
+      var dur = r.durationMs || '?';
+      var cached = r.cached ? '，命中缓存' : '，云端新合成';
       setMsg('voiceTtsTestMsg', '✓ 合成成功（时长 ' + dur + 'ms' + cached + '）', 'ok');
       loadVoiceStatus();
     } catch (e) {

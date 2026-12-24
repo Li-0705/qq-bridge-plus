@@ -11584,18 +11584,52 @@ async function main() {
               outDir: path.join(STATE_DIR, 'voice-tts')
             });
             voiceUsageStore.record({ text: sayText, cached: synth.cached === true, route, pricePerKChar: currentPricePerKChar() });
-            const buf = fs.readFileSync(synth.path);
-            res.writeHead(200, {
-              'Content-Type': 'audio/wav',
-              'Content-Length': String(buf.length),
-              'X-Duration-Ms': String(synth.durationMs || 0),
-              'X-Cached': synth.cached ? '1' : '0',
-              'Cache-Control': 'no-store'
+            const key = path.basename(synth.path, '.wav');
+            sendJson({
+              ok: true,
+              key,
+              durationMs: synth.durationMs || 0,
+              cached: synth.cached === true
             });
-            res.end(buf);
           } catch (error) {
             sendJson({ ok: false, error: `语音合成失败：${error?.message ?? error}` }, 502);
           }
+          return;
+        }
+        if (req.method === 'GET' && url.pathname.startsWith('/api/voice/tts/audio/')) {
+          const rawName = url.pathname.slice('/api/voice/tts/audio/'.length);
+          const m = /^([a-f0-9]{16,64})\.wav$/i.exec(rawName);
+          if (!m) { sendJson({ ok: false, error: '无效的音频标识' }, 400); return; }
+          const filePath = path.join(STATE_DIR, 'voice-tts', `${m[1]}.wav`);
+          if (!fs.existsSync(filePath)) { sendJson({ ok: false, error: '音频不存在或已清理' }, 404); return; }
+          const buf = fs.readFileSync(filePath);
+          const range = req.headers.range;
+          if (range) {
+            const rm = /^bytes=(\d*)-(\d*)$/.exec(String(range).trim());
+            if (rm) {
+              const start = rm[1] ? Number(rm[1]) : 0;
+              const end = rm[2] ? Math.min(Number(rm[2]), buf.length - 1) : (buf.length - 1);
+              if (start >= 0 && start <= end && end < buf.length) {
+                const chunk = buf.subarray(start, end + 1);
+                res.writeHead(206, {
+                  'Content-Type': 'audio/wav',
+                  'Content-Range': `bytes ${start}-${end}/${buf.length}`,
+                  'Accept-Ranges': 'bytes',
+                  'Content-Length': String(chunk.length),
+                  'Cache-Control': 'private, max-age=3600'
+                });
+                res.end(chunk);
+                return;
+              }
+            }
+          }
+          res.writeHead(200, {
+            'Content-Type': 'audio/wav',
+            'Accept-Ranges': 'bytes',
+            'Content-Length': String(buf.length),
+            'Cache-Control': 'private, max-age=3600'
+          });
+          res.end(buf);
           return;
         }
 
