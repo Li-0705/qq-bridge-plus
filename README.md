@@ -1,13 +1,38 @@
-# QQ Bridge Plus
+# QQ Bridge Plus（Li-0705 增强分支）
 
-[![version](https://img.shields.io/badge/version-1.2.1-blue)](https://github.com/adj18311/qq-bridge-plus/releases/tag/v1.2.1)
+[![version](https://img.shields.io/badge/version-1.2.1%2B-blue)](https://github.com/Li-0705/qq-bridge-plus)
 ![license](https://img.shields.io/badge/license-MIT-green)
 ![platform](https://img.shields.io/badge/platform-Windows%2011%20x64%20%7C%20Linux-lightgrey)
-[![upstream](https://img.shields.io/badge/upstream-Derpyu520%2Fqq--bridge-informational)](https://github.com/Derpyu520/qq-bridge)
+[![upstream](https://img.shields.io/badge/upstream-adj18311%2Fqq--bridge--plus-informational)](https://github.com/adj18311/qq-bridge-plus)
+[![origin](https://img.shields.io/badge/origin-Derpyu520%2Fqq--bridge-lightgrey)](https://github.com/Derpyu520/qq-bridge)
 
 把一个已登录的 QQ 号接到 DeepSeek Harness（下称 DSH）上，让智能体用这个号在群聊和私聊里说话。
 
-这是 [Derpyu520/qq-bridge](https://github.com/Derpyu520/qq-bridge) 的衍生项目。只想让它陪你聊天，配好 QQ、DSH 和白名单就能用。想让它看动图、逛贴吧、写日记，再打开对应的模块。
+本仓库是 [adj18311/qq-bridge-plus](https://github.com/adj18311/qq-bridge-plus)（基于 [Derpyu520/qq-bridge](https://github.com/Derpyu520/qq-bridge)）的个人增强分支，在完整保留上游全部能力的基础上，新增了 **云端实时 TTS 语音专栏、早晚安与纪念日定时问候、鱼缸日记关键词检索、明日方舟 PRTS Wiki 只读速查、一键备份与系统健康体检**，以及 **DSH Desktop `0.3.0-rc.4` 兼容** 与 **TUN/fake-ip 抓图修复**。
+
+[本分支新增功能](#本分支新增功能与修复) · [可选模块一览](#可选模块12-个) · [1.2.1 上游更新](#121-更新了什么) · [Windows 安装](#windows安装步骤) · [Linux 安装](#linux装法) · [贴吧设置](#贴吧专栏与只读访问)
+
+## 本分支新增功能与修复
+
+1. **云端实时 TTS 语音与独立「语音」专栏（`Selectable/Voice/`）**
+   - 扩展 `qq_send_voice` 与控制台 `/api/voice/send`，支持直接传 `text` 实时调用云端/本地 TTS（如 `voxd` 火山豆包声音复刻 2.0，端口 `8767`）合成语音条发到 QQ，并补齐 `get_msg` 回读校验与会话记录。
+   - 控制台新增独立「**语音**」专栏：支持总开关/AI 工具开关、一键启动与重启 `8767` 服务、**火山 AppID / 脱敏 AccessKey / Resource ID 可视化编辑**、**多音色下拉切换与按音色独立语速微调（不锁死情绪，保留台词 `[温柔]`/`[笑]` 标记）**、**按群/按人 AI 语音触发白名单**、**每日与累计合成字数与费用统计（缓存命中不计费）**，以及符合 CSP 策略的同源流式**浏览器试听**与 QQ 实发测试。
+2. **早晚安 & 纪念日定时问候（`Selectable/Greetings/`）**
+   - 控制台新增独立「**定时问候**」专栏：按北京时间配置早安、晚安及自定义纪念日（`MM-DD | HH:mm | 名称 | text/voice | 祝福语`），支持文字或云端语音发送，自带近期对话活跃防打扰与一键测试发送。
+3. **鱼缸日记关键词检索工具（`qq_diary_search`）**
+   - 在 `Selectable/Diary/` 中新增只读工具 `qq_diary_search`（不耗每日写入额度），支持多关键词搜索日常/私密日记与历史归档记忆，返回行号与前后上下文片段。
+4. **明日方舟 PRTS Wiki 只读资料速查（`Selectable/Arknights/`）**
+   - 控制台新增独立「**方舟资料**」专栏，并提供只读 MCP 工具 `qq_arknights_search` 与 `qq_arknights_wiki`：直接调用 PRTS MediaWiki API（带 10 分钟内存缓存与 SSRF 防护），供 AI 准确查询干员精二材料、技能、模组、关卡与最新剧情，同时支持在控制台在线试查。
+5. **一键备份与系统健康体检（`Selectable/Backup/`）**
+   - 控制台新增独立「**备份与体检**」专栏：一键检查 DSH、SnowLuma、FFmpeg、云端语音、核心记忆文件与全部模块装配状态；支持手动一键备份与每日自动本地备份（`state/auto-backups/`，可配置保留份数，默认保留最近 7 份）。
+6. **兼容性与稳定性修复**
+   - **修复 TUN / fake-ip 抓图拦截**：`shared/safe-fetch.mjs` 的 `safeFetchBuffer` 与 `Basic/src/bridge.js` 图片/表情抓取路径补传 `webFetch.allowFakeIp`，解决 Clash/mihomo TUN 模式下无法看图的问题。
+   - **适配 DSH Desktop `0.3.0-rc.4`**：放宽 `scripts/dsh-021-team-patch.mjs` 与 `Basic/plugins/qzone-safe/` 对 `0.3.0-rc.*` 的版本门控。
+
+---
+
+> 以下保留上游 `adj18311/qq-bridge-plus v1.2.1` 的原始说明与部署文档。
+
 ## QQ交流群:1134618762
 ## 小黑盒账号:菜王0
 
@@ -61,26 +86,30 @@ SnowLuma 或 NapCat 做网关，用 OneBot v11 把 QQ 消息推给桥接。桥�
 - 修复 QQ 空间专栏重复进入后保存旧开关或旧额度的问题，补齐部分评论读取的结算记录，并处理已有空间数据库升级时的启动错误。
 - 适配 DSH 0.3.0-rc.2 的团队插件注册方式，修复小黑盒监测插件加载失败的问题。QQ 预设会重新核对工具白名单，隐藏未获准的桌面操作工具及其说明。
 
-## 八个可选模块
+## 可选模块（12 个）
 
 普通私聊、群聊、会话管理、人格卡、静态图片和 QQ 表情都由基础桥接处理。可选模块放在 `Selectable/`，由桥接按清单加载。保留整个目录，不用单独运行它，也不用把里面的文件搬到 `Basic/`。
 
-| 模块 | 清单里的 `id` | 什么时候开 |
-|---|---|---|
-| 鱼缸日记 | `diary` | 想让它读写日常、私密两本日记。先配好正文和状态目录 |
-| GIF 动图预览 | `gif` | 想让它看懂动图里的连续动作。需要本机 FFmpeg |
-| 旧巡逻 | `old-patrol` | 希望它在二代仿真的聊天回合里顺便逛逛 |
-| 新巡逻 | `new-patrol` | 希望没人发消息时也有定时浏览机会。另开 `backgroundPatrol.enabled` 并授权目标平台 |
-| QQ 空间 | `qzone` | 想让它读说说、看评论或互动。另接 DSH 空间插件，写权限默认关闭 |
-| 贴吧 | `tieba` | 查看吧内帖子列表、正文、楼层和图片，全程只读 |
-| 网页搜索 | `web-search` | 搜索网页、抓取正文。核对 `web-search-safe` MCP 和搜索服务配置 |
-| 小黑盒 | `xiaoheihe` | 浏览或参与社区互动。另接小黑盒 MCP，按需登录和授权 |
+| 模块 | 清单里的 `id` | 来源 | 什么时候开 |
+|---|---|---|---|
+| 鱼缸日记 | `diary` | 上游 + 本分支检索增强 | 想让它读写与关键词检索（`qq_diary_search`）日常、私密两本日记 |
+| GIF 动图预览 | `gif` | 上游 | 想让它看懂动图里的连续动作。需要本机 FFmpeg |
+| 旧巡逻 | `old-patrol` | 上游 | 希望它在二代仿真的聊天回合里顺便逛逛 |
+| 新巡逻 | `new-patrol` | 上游 | 希望没人发消息时也有定时浏览机会。另开 `backgroundPatrol.enabled` 并授权目标平台 |
+| QQ 空间 | `qzone` | 上游 | 想让它读说说、看评论或互动。另接 DSH 空间插件，写权限默认关闭 |
+| 贴吧 | `tieba` | 上游 | 查看吧内帖子列表、正文、楼层和图片，全程只读 |
+| 网页搜索 | `web-search` | 上游 | 搜索网页、抓取正文。核对 `web-search-safe` MCP 和搜索服务配置 |
+| 小黑盒 | `xiaoheihe` | 上游 | 浏览或参与社区互动。另接小黑盒 MCP，按需登录和授权 |
+| 语音与云端 TTS | `voice` | **本分支新增** | 管理云端实时 TTS、火山凭据、多音色独立语速、字数费用统计与触发白名单 |
+| 定时问候 | `greetings` | **本分支新增** | 按北京时间自动发早安、晚安与自定义纪念日祝福（支持文字或语音） |
+| 方舟资料 | `arknights` | **本分支新增** | 接入明日方舟 PRTS Wiki 只读速查（`qq_arknights_search` / `qq_arknights_wiki`） |
+| 备份与体检 | `backup` | **本分支新增** | 系统健康体检，一键及每日自动备份核心配置、记忆与日记 |
 
 比如，只想在说“请查看编程吧”时让它去看，启用 `tieba` 并保留列表读取权限就够了。想让它在聊天时自己找机会去看，再加 `old-patrol`。想定时逛，就配 `new-patrol` 和后台巡逻。
 
 编辑当前入口使用的 `modules.jsonc`，找到已有的 `id`，把该项的 `enabled` 从 `false` 改成 `true`，保留原来的 `entry`。不要重复添加同一个 ID。修改后重启桥接，涉及预设、MCP 或插件时也要重载对应的 DSH 服务。启用模块和授予平台写权限是两项独立设置。
 
-控制台只显示已就绪且带专栏的模块。**贴吧、小黑盒、QQ 空间、鱼缸日记**各有专栏，另外四项没有独立页面。停用模块后，原专栏链接会返回总览。
+控制台只显示已就绪且带专栏的模块。**贴吧、小黑盒、QQ 空间、鱼缸日记、语音、定时问候、方舟资料、备份与体检**共 8 个模块各有独立专栏，另外 4 项没有独立页面。停用模块后，原专栏链接会返回总览。
 
 ## 一条消息的旅程
 
