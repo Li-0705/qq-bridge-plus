@@ -2923,6 +2923,11 @@ async function main() {
           : item.event === 'access-paused' ? '平台访问已暂停'
             : item.event === 'recovered' ? '后台巡逻已恢复' : item.event;
         const text = `【后台巡逻通知】${label}（${item.reason ?? 'unknown'}）`;
+        if (cfg.backgroundPatrol?.notifyQQ === false) {
+          log(`后台巡逻通知（已关闭 QQ 推送，仅记日志）：${text}`);
+          await backgroundPatrolNotifyQueue.markDelivered({ id: item.id, delivered: true, at: Date.now() }).catch(() => {});
+          continue;
+        }
         try {
           await sendToQQ(key, text);
           const delivered = lastSendSucceeded(key);
@@ -3368,8 +3373,11 @@ async function main() {
         log(`后台巡逻身份就绪：backgroundSessionId=${patrolSessionId}`);
       } else {
         backgroundPatrolSessionId = null;
-        log(`后台巡逻身份 fail-closed：lifecycle ensure 未返回 sessionId（${startedRuntime?.reason ?? 'unknown'}），patrol 会话将 deny`);
-        await enqueueBackgroundPatrolNotification('access-paused', startedRuntime?.reason ?? 'lifecycle-failed', { platform: 'xiaoheihe' });
+        const startReason = startedRuntime?.reason ?? 'lifecycle-failed';
+        log(`后台巡逻身份 fail-closed：lifecycle ensure 未返回 sessionId（${startReason}），patrol 会话将 deny`);
+        if (startReason !== 'closed') {
+          await enqueueBackgroundPatrolNotification('access-paused', startReason, { platform: 'xiaoheihe' });
+        }
       }
     } catch (error) {
       backgroundPatrolSessionId = null;

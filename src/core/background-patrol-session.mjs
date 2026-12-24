@@ -53,6 +53,8 @@ const CONFIG_KEYS = Object.freeze([
   'requireMapperIdentity',
   // task-46：汇报群目的地白名单（`report.groups`）；纯配置，不进入会话描述符。
   'report',
+  // 是否把【后台巡逻通知】推送到管理员 QQ 私聊（缺省 true 保持上游兼容；false 时仅写日志不发 QQ）。
+  'notifyQQ',
 ]);
 /**
  * task-62：后台巡逻配置键的「单一来源」。
@@ -223,6 +225,7 @@ export function resolveBackgroundPatrolConfig(raw) {
     return invalid('invalid-require-mapper-identity');
   }
   if (hasOwn(raw, 'groupExempt') && typeof raw.groupExempt !== 'boolean') return invalid('invalid-group-exempt');
+  if (hasOwn(raw, 'notifyQQ') && typeof raw.notifyQQ !== 'boolean') return invalid('invalid-notify-qq');
   if (hasOwn(raw, 'auditDir') && (typeof raw.auditDir !== 'string' || raw.auditDir.trim() === '')) {
     return invalid('invalid-audit-dir');
   }
