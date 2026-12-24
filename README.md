@@ -21,8 +21,9 @@
    - 控制台新增独立「**定时问候**」专栏：按北京时间配置早安、晚安及自定义纪念日（`MM-DD | HH:mm | 名称 | text/voice | 祝福语`），支持文字或云端语音发送，自带近期对话活跃防打扰与一键测试发送。
 3. **鱼缸日记关键词检索工具（`qq_diary_search`）**
    - 在 `Selectable/Diary/` 中新增只读工具 `qq_diary_search`（不耗每日写入额度），支持多关键词搜索日常/私密日记与历史归档记忆，返回行号与前后上下文片段。
-4. **明日方舟 PRTS Wiki 只读资料速查（`Selectable/Arknights/`）**
+4. **明日方舟 PRTS Wiki 速查 & 开源阿米娅角色卡一键同步（`Selectable/Arknights/` + `roles/阿米娅.example.md`）**
    - 控制台新增独立「**方舟资料**」专栏，并提供只读 MCP 工具 `qq_arknights_search` 与 `qq_arknights_wiki`：直接调用 PRTS MediaWiki API（带 10 分钟内存缓存与 SSRF 防护），供 AI 准确查询干员精二材料、技能、模组、关卡与最新剧情，同时支持在控制台在线试查。
+   - **开源阿米娅角色卡模板 + 剧情推进一键更新**：内置脱敏版 [roles/阿米娅.example.md](roles/阿米娅.example.md)（使用 `{{OWNER_QQ}}` 占位符，不含私人信息），支持在控制台「方舟资料」点击 **「一键更新阿米娅角色卡」** 或运行 `node scripts/update-amiya-lore.mjs --init / --apply`，自动从 PRTS Semantic MediaWiki 拉取最新主线与新 SideStory，非破坏性更新角色卡的剧情进度区块（自动备份 `.bak`）。
 5. **一键备份与系统健康体检（`Selectable/Backup/`）**
    - 控制台新增独立「**备份与体检**」专栏：一键检查 DSH、SnowLuma、FFmpeg、云端语音、核心记忆文件与全部模块装配状态；支持手动一键备份与每日自动本地备份（`state/auto-backups/`，可配置保留份数，默认保留最近 7 份）。
 6. **兼容性与稳定性修复**

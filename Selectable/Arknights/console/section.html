@@ -33,4 +33,14 @@
         </div>
         <pre id="akResult" style="margin-top:10px;max-height:320px;overflow:auto;white-space:pre-wrap;font-size:12px;padding:10px;border-radius:6px;background:rgba(0,0,0,.15);display:none"></pre>
       </div></details>
+
+      <details class="settings-group" open><summary>阿米娅角色卡 · PRTS 剧情一键同步</summary><div class="settings-content">
+        <div class="meta">从 PRTS Wiki 实时拉取最新的明日方舟主线章节与新 SideStory，仅更新角色卡中的 <code>ARKNIGHTS_LORE_SYNC</code> 剧情进度区块，不会改动你的人设、口吻与私人记忆（写入前自动生成 <code>.bak</code> 备份）。</div>
+        <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">
+          <button id="akLoreCheckBtn" type="button" class="btn-secondary">检查 PRTS 最新剧情</button>
+          <button id="akLoreSyncBtn" type="button">一键更新阿米娅角色卡</button>
+          <span class="meta" id="akLoreMsg"></span>
+        </div>
+        <pre id="akLoreResult" style="margin-top:10px;max-height:280px;overflow:auto;white-space:pre-wrap;font-size:12px;padding:10px;border-radius:6px;background:rgba(0,0,0,.15);display:none"></pre>
+      </div></details>
     </section>

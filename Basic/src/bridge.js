@@ -59,6 +59,7 @@ import {
   findDueGreetings
 } from '../../Selectable/Greetings/greetings-service.mjs';
 import { searchPrts, readPrtsPage } from '../../Selectable/Arknights/prts-client.mjs';
+import { syncAmiyaRoleCards } from '../../Selectable/Arknights/lore-sync.mjs';
 import {
   normalizeBackupConfig,
   listBackups,
@@ -11807,6 +11808,25 @@ async function main() {
             const out = body.action === 'search'
               ? await searchPrts(body.query, { limit: 8, allowFakeIp })
               : await readPrtsPage(body.query, { section: body.section, maxChars: 4500, allowFakeIp });
+            sendJson(out);
+          } catch (error) {
+            sendJson({ ok: false, error: String(error?.message ?? error) }, 502);
+          }
+          return;
+        }
+        if (req.method === 'POST' && (url.pathname === '/api/arknights/lore/check' || url.pathname === '/api/arknights/lore/sync')) {
+          if (!isConsoleAdminRequestV2(req)) { sendJson({ ok: false, error: '仅控制台可用' }, 403); return; }
+          const body = await readBody();
+          try {
+            const allowFakeIp = cfg.webFetch?.allowFakeIp === true;
+            const dryRun = url.pathname.endsWith('/check');
+            const out = await syncAmiyaRoleCards({
+              projectRoot: PROJECT_ROOT,
+              ownerQQ: cfg.ownerQQ ? String(cfg.ownerQQ) : '',
+              allowFakeIp,
+              dryRun,
+              initFromTemplate: body?.initFromTemplate === true
+            });
             sendJson(out);
           } catch (error) {
             sendJson({ ok: false, error: String(error?.message ?? error) }, 502);

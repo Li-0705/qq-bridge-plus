@@ -87,3 +87,18 @@
 - 只写人格、不写工具，换模式时不会出现「一代能用二代不能用」的规则。
 - 角色名建议用简短中文（如 `傲娇助手`、`猫娘`、`吐槽役`）；不能与已有重名，也不能用 `README` 或 Windows 保留名（`CON`/`NUL`/`COM1`…）。
 - 想临时关闭人格扮演，在控制台点「清除」；此时 AI 只按仿真提示词行动。
+
+---
+
+## 六、开源阿米娅角色卡与剧情一键同步
+
+本仓库内置了脱敏开源版明日方舟「阿米娅」角色卡模板：[阿米娅.example.md](阿米娅.example.md)（不含个人 QQ 号与私人聊天记忆，使用 `{{OWNER_QQ}}` 占位符）。
+
+- **首次初始化**（自动填入 `config.json` 中的 `ownerQQ`，并同步 PRTS 最新主线与 SideStory）：
+  ```bash
+  node scripts/update-amiya-lore.mjs --init
+  ```
+- **后续随游戏剧情推进一键更新**：
+  - 方式一：在网页控制台进入 **「方舟资料」** 专栏，点击 **「检查 PRTS 最新剧情」** / **「一键更新阿米娅角色卡」**；
+  - 方式二：命令行运行 `node scripts/update-amiya-lore.mjs --apply`。
+- 同步工具仅更新角色卡内 `<!-- ARKNIGHTS_LORE_SYNC:START --> ... <!-- ARKNIGHTS_LORE_SYNC:END -->` 区块（写入前自动生成 `.bak` 备份），不会覆盖你自定义的人设、语气规则或长期记忆。

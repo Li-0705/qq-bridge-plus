@@ -60,6 +60,32 @@
     }
   }
 
+  async function runLoreSync(apply) {
+    setMsg('akLoreMsg', apply ? '正在拉取 PRTS 最新剧情并更新角色卡…' : '正在从 PRTS Wiki 检查最新主线与 SideStory…');
+    var pre = $('akLoreResult');
+    if (pre) pre.style.display = 'none';
+    try {
+      var endpoint = apply ? '/api/arknights/lore/sync' : '/api/arknights/lore/check';
+      var r = await api(endpoint, 'POST', { initFromTemplate: !!apply });
+      var fileLines = (r.files || []).map(function (f) { return '- ' + f.path + ' : ' + f.status; });
+      var preview = (r.renderedBlock || '') + (fileLines.length ? ('\n\n文件状态：\n' + fileLines.join('\n')) : '');
+      if (pre) {
+        pre.textContent = preview;
+        pre.style.display = 'block';
+      }
+      var mainTitle = (r.latestMain && r.latestMain.title) ? ('《' + r.latestMain.title + '》') : '未知';
+      setMsg(
+        'akLoreMsg',
+        apply
+          ? ('✓ 已同步至最新剧情（主线 ' + mainTitle + '，下一条消息即生效）')
+          : ('✓ PRTS 最新主线：' + mainTitle + '（点击「一键更新」写入角色卡）'),
+        'ok'
+      );
+    } catch (e) {
+      setMsg('akLoreMsg', '同步失败：' + (e.message || e), 'err');
+    }
+  }
+
   var mounted = false;
   function mount() {
     if (mounted) return;
@@ -67,6 +93,8 @@
     if ($('akSaveBtn')) $('akSaveBtn').addEventListener('click', saveConfig);
     if ($('akSearchBtn')) $('akSearchBtn').addEventListener('click', function () { runTest('search'); });
     if ($('akReadBtn')) $('akReadBtn').addEventListener('click', function () { runTest('wiki'); });
+    if ($('akLoreCheckBtn')) $('akLoreCheckBtn').addEventListener('click', function () { runLoreSync(false); });
+    if ($('akLoreSyncBtn')) $('akLoreSyncBtn').addEventListener('click', function () { runLoreSync(true); });
   }
 
   if (window.qqbConsoleShell && typeof window.qqbConsoleShell.registerPage === 'function') {

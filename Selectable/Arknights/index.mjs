@@ -34,7 +34,9 @@ export function create(ctx = {}) {
           endpoints: [
             '/api/arknights/status',
             '/api/arknights/config',
-            '/api/arknights/test'
+            '/api/arknights/test',
+            '/api/arknights/lore/check',
+            '/api/arknights/lore/sync'
           ]
         });
       }
