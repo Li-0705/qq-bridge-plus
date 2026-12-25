@@ -60,6 +60,7 @@ import {
 } from '../../Selectable/Greetings/greetings-service.mjs';
 import { searchPrts, readPrtsPage } from '../../Selectable/Arknights/prts-client.mjs';
 import { syncAmiyaRoleCards } from '../../Selectable/Arknights/lore-sync.mjs';
+import { createHabitTracker } from './core/proactive-habits.mjs';
 import {
   normalizeBackupConfig,
   listBackups,
@@ -252,6 +253,7 @@ const ROOT = HOST_PATHS.basicRoot;
 const CONFIG_FILE = HOST_PATHS.configFile ?? path.join(HOST_PATHS.projectRoot, 'config.json');
 /** 基础状态的绝对路径（**唯一**入口，所有 state/ 读写都用它）。 */
 const STATE_DIR = HOST_PATHS.stateDir ?? path.join(HOST_PATHS.projectRoot, 'state');
+const proactiveHabits = createHabitTracker(STATE_DIR);
 
 // ── 可选模块的装配句柄（未接入时为 null / 空） ──────────────────────────────
 // 基础层只认识**这些句柄**，不认识任何具体模块：
@@ -17670,6 +17672,7 @@ ${promptText}`;
     };
     st.lastUnreadSeq = msg.seq;
     st.lastIncomingAt = Date.now();
+    try { proactiveHabits.recordIncoming(key, msg.content ?? '', msg.time); } catch {}
     st.preSleepWaitSatisfiedAt = 0; // 有新消息进来，之前的“沉睡前已等待/已观察”作废
     st.preSleepWaitObservedAt = 0;
     st.preSleepWaitAccumMs = 0;
@@ -17736,6 +17739,7 @@ ${promptText}`;
     };
     st.lastUnreadSeq = msg.seq;
     st.lastIncomingAt = Date.now();
+    try { proactiveHabits.recordIncoming(key, msg.content ?? '', msg.time); } catch {}
     st.preSleepWaitSatisfiedAt = 0;
     st.preSleepWaitObservedAt = 0;
     st.preSleepWaitAccumMs = 0;
@@ -18018,6 +18022,10 @@ ${promptText}`;
       return `${base}【回复检查】${key}\n原因：你刚刚发送过消息，现在回来检查是否有人回复。\n已有回复时先看消息，需要短静默就用 qq_wait_for_messages(purpose="reply") 判断对方是否说完；如果没人回你，不用硬补一句，但也不要立刻潜水——先调用 qq_wait_for_messages(timeoutMs=${preSleepMs}) 完成沉睡前观察：没人说话可收尾；有人说话则查看 newMessages，不需要你参与也可直接收尾（qq_mark_read 或 qq_set_wake_config）。`;
     }
     if (reason === 'proactiveCheck') {
+      if (String(key).startsWith('private:')) {
+        const habitHint = proactiveHabits.formatHabitHint(key);
+        return `${base}【主动机会（私聊）】${key}\n原因：私聊已经安静了一段时间，这是一次你可以凭自己心意主动找对方聊天的机会。\n${habitHint}\n行动准则：\n- 不要像闹钟一样卡整点背模板！结合当前时间、对方近期作息习惯和你此刻的心情自然决定：\n  1. 若正贴近对方平时醒来的时段且今天还没道过早安，可以按你的性格随口问候一句（文字或短语音都可）；\n  2. 若已接近对方平时休息的时段且今晚还没道晚安，可以轻声提醒早点休息、道一声晚安；\n  3. 其他时段可以自然追问上次没聊完的事、分享刚看到/想到的趣事，或关心一下近况；\n  4. 如果对方刚聊过、或者此刻不太适合打扰、又或者你真没话想说，就安静收尾（qq_mark_read 或 qq_set_wake_config），绝不硬凑。`;
+      }
       return `${base}【主动机会】${key}\n原因：群里已经安静了一段时间，这是一次你可以主动冒泡的机会。\n优先主动开个话题、追问上次没聊完的事、分享一个刚想到的想法；如果一时想不到，可以用 mcp__web-search-safe__web_search 搜一下当前热点/时事/网络热梗，再结合记忆里的群友兴趣挑一个自然角度。只要内容自然，就大胆开口；如果实在没话想说，再安静收尾（qq_mark_read 或 qq_set_wake_config）。`;
     }
     if (reason === 'poke') {
