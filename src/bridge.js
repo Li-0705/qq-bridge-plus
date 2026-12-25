@@ -10564,6 +10564,7 @@ async function main() {
               }
             }
             if (merged.proactive.enabled !== undefined) merged.proactive.enabled = merged.proactive.enabled === true;
+            if (merged.proactive.privateOnly !== undefined) merged.proactive.privateOnly = merged.proactive.privateOnly === true;
             if (merged.proactive.probability !== undefined) merged.proactive.probability = Math.min(1, Math.max(0, Number(merged.proactive.probability) || 0));
           }
           // sticker：表情包体系参数归一化
@@ -17980,6 +17981,7 @@ ${promptText}`;
 
   function scheduleProactiveCheckV2(key) {
     if (cfg.socialV2?.proactive?.enabled === false) return;
+    if (cfg.socialV2?.proactive?.privateOnly === true && !String(key || '').startsWith('private:')) return;
     if (socialV2.paused || currentMode !== 'reserved2') return;
     if (!isSessionAllowedInCurrentMode(key)) return;
     const st = getSocialV2State(key);
