@@ -8649,7 +8649,7 @@ async function main() {
             return;
           }
           if (basicAccess ? !basicAccess.valid() : sessionMemoryRuntime?.basic && req.headers['x-agent-token']
-              && url.pathname !== superMemoryPath && (url.pathname.startsWith('/api/socialV2/') || url.pathname.startsWith('/api/send/'))
+              && url.pathname !== sessionMemoryApi?.superMemoryPath && (url.pathname.startsWith('/api/socialV2/') || url.pathname.startsWith('/api/send/'))
               && sessionMemoryRuntime.owns(agentTokenOwnerKeyV2(req.headers['x-agent-token']), 'agent')) {
             fail(403, '会话处理者已变化，请结束本轮');
             return;
