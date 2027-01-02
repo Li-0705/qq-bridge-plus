@@ -187,6 +187,7 @@ export async function synthesizeMinimaxToFile({
   vol = 1.0,
   pitch = 0,
   timeoutMs = 60000,
+  skipCache = false,
   outDir,
   fetchImpl = fetch
 } = {}) {
@@ -213,7 +214,7 @@ export async function synthesizeMinimaxToFile({
     style: { speed: spd, vol: v, pitch: pt, emotion: emotion || null }
   });
   const file = path.join(outDir, `${cacheKey}.wav`);
-  if (fs.existsSync(file)) {
+  if (!skipCache && fs.existsSync(file)) {
     const st = fs.statSync(file);
     if (st.size > 44) return { path: file, durationMs: wavDurationMs(fs.readFileSync(file)), cached: true };
   }

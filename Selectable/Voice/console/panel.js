@@ -35,6 +35,10 @@
     var trig = (data && data.trigger) || { who: 'anyone', groups: [], members: [] };
     var vol = (data && data.volcano) || {};
     var mm = (data && data.minimax) || {};
+    var ka = (data && data.minimaxKeepAlive) || {};
+    var kaText = ka.lastApiCallAt
+      ? ('距 7 天过期约剩 <b>' + esc(ka.daysLeftBefore7d) + ' 天</b>（超过 ' + esc(ka.intervalDays || 5) + ' 天未调用自动保活）')
+      : '尚无云端调用记录（启用后将自动每 5 天保活一次）';
     var cloudBadge = tts.cloudOnline ? '<b style="color:#16a34a">在线</b>' : '<b style="color:#dc2626">未启动</b>';
     var localBadge = tts.localOnline ? '<b style="color:#16a34a">在线</b>' : '未启动';
     var routeLabel = tts.route === 'minimax' ? '<b style="color:#2563eb">MiniMax 云端直连</b>' : (tts.route === 'local' ? '本地语音 (8765)' : '<b>火山云端转发 (8767)</b>');
@@ -48,6 +52,7 @@
       ['AI 语音触发策略', esc(trigLabel)],
       ['当前合成路由', routeLabel],
       ['MiniMax 直连配置', mmBadge],
+      ['MiniMax 7 天防删保活', kaText],
       ['本机云端转发服务 (voxd)', cloudBadge + ' （' + esc(tts.cloudUrl || '') + '）'],
       ['本地语音服务', localBadge + ' （' + esc(tts.localUrl || '') + '）'],
       ['火山引擎凭据', vol.exists ? ('AppID: <code>' + esc(vol.appId || '未填') + '</code> · Key: <code>' + esc(vol.accessKeyMasked || '未填') + '</code> · ' + esc(vol.resource || '')) : '未找到 config.toml']

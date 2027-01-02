@@ -65,6 +65,7 @@ import {
 import { searchPrts, readPrtsPage } from '../../Selectable/Arknights/prts-client.mjs';
 import { syncAmiyaRoleCards } from '../../Selectable/Arknights/lore-sync.mjs';
 import { createHabitTracker } from './core/proactive-habits.mjs';
+import { createVoicePacingStore } from './core/voice-pacing.mjs';
 import {
   normalizeBackupConfig,
   listBackups,
@@ -259,6 +260,7 @@ const CONFIG_FILE = HOST_PATHS.configFile ?? path.join(HOST_PATHS.projectRoot, '
 /** 基础状态的绝对路径（**唯一**入口，所有 state/ 读写都用它）。 */
 const STATE_DIR = HOST_PATHS.stateDir ?? path.join(HOST_PATHS.projectRoot, 'state');
 const proactiveHabits = createHabitTracker(STATE_DIR);
+const voicePacing = createVoicePacingStore(STATE_DIR);
 
 // ── 可选模块的装配句柄（未接入时为 null / 空） ──────────────────────────────
 // 基础层只认识**这些句柄**，不认识任何具体模块：
@@ -11609,6 +11611,7 @@ async function main() {
             st.wakeConfig.noActionCount = 0;
             saveSocialV2State();
             log(`[reserved2] 工具统一发送 ${key}: 成功 ${sentMessages.length}/${messages.length} 条`);
+            try { voicePacing.onTextReply(key); } catch {}
             if (crossSession?.ownerPrivate) {
               // t82 窄豁免：别的会话 → 主人私聊（审计行带标记 + 来源会话）。
               log(`[cross-session] [cross-send→owner] 豁免代发成功：来源=${crossSession.sourceKey} 目标=${crossSession.target} 条数=${sentMessages.length}/${messages.length} 端点=${url.pathname}`);
@@ -11892,6 +11895,9 @@ async function main() {
               timeoutMs,
               outDir
             });
+            if (!synth.cached) {
+              try { voicePacing.recordMinimaxApiCall(String(voiceOverride || mm.voiceId || '').trim()); } catch {}
+            }
           } else {
             const ttsBaseUrl = String(
               ttsCfg.endpoints?.[route]
@@ -11946,6 +11952,7 @@ async function main() {
             trigger: normalizeVoiceTrigger(cfg.socialV2?.voice?.trigger),
             volcano: readVolcanoConfig(serviceDir),
             minimax: readMinimaxPublicConfig(),
+            minimaxKeepAlive: voicePacing.getMinimaxKeepAliveStatus(),
             voices: listCloudVoices(serviceDir),
             voiceProfiles: normalizeVoiceProfiles(cfg.socialV2?.voice?.profiles),
             usage: voiceUsageStore.read(currentPricePerKChar()),
@@ -12577,6 +12584,7 @@ async function main() {
                   : null
               });
               voiceBudgetCommit(key);
+              try { voicePacing.onVoiceSent(key); } catch {}
               const label = body.label ? String(body.label).slice(0, 100) : `[语音] ${sayText.slice(0, 60)}`;
               recordVoiceSentV2(key, sent, label);
               log(`[voice] (AI TTS) ${key} 已发送语音 (${sent.detail}, messageId=${sent.messageId ?? '?'})`);
@@ -18908,7 +18916,10 @@ const bumpSessionKeyEpoch = key => sessionResetEpoch.set(key, sessionKeyEpoch(ke
     if (wcTr.anyMessage) wcTriggers.push('任意消息');
     if (Number(wcTr.probability) > 0) wcTriggers.push(`概率${wcTr.probability}`);
     const wakeLine = `【当前唤醒】${wcMode}，${wcTime}${wcTriggers.length ? `；触发：${wcTriggers.join('/')}` : ''}\n\n`;
-    const base = roleLine + tokenLine + routeLine + ownerKeyLine + antiAiLine + proactiveLine + stickerLine + replyLine + statusLine + wakeLine + memoryLine + participationLine + preSleepLine;
+    const voicePacingLine = (String(key).startsWith('private:') && cfg.socialV2?.voice?.enabled !== false && cfg.socialV2?.tools?.sendVoice !== false)
+      ? voicePacing.rollPrivateVoiceHint(key, cfg.socialV2?.voice?.pacing)
+      : '';
+    const base = roleLine + tokenLine + routeLine + ownerKeyLine + antiAiLine + proactiveLine + voicePacingLine + stickerLine + replyLine + statusLine + wakeLine + memoryLine + participationLine + preSleepLine;
     if (reason === 'bootstrap') {
       return `${base}【引导唤醒】你已接入 QQ 会话 ${key}。\n当前是二代仿真模式：你的文本输出不会自动发送到 QQ，所有发言必须通过工具完成。\n请先调用 qq_get_prompt 查看角色、推荐值、可用工具和状态；有待回应的消息先按首回复节奏处理，最后才用 qq_set_wake_config 设置你希望如何被唤醒。`;
     }
@@ -21289,6 +21300,37 @@ const bumpSessionKeyEpoch = key => sessionResetEpoch.set(key, sessionKeyEpoch(ke
       log(`[greetings] 调度检查异常：${error?.message ?? error}`);
     }
   }, 60000).unref();
+
+  // MiniMax 复刻音色 7 天未使用会被删除：每小时巡检一次，超过 5 天未调用云端 API 时自动发一句 2 字保活合成（绕过本地缓存）
+  async function runMinimaxKeepAliveIfDue() {
+    try {
+      const ttsCfg = cfg.socialV2?.voice?.tts || {};
+      const mm = cfg.socialV2?.voice?.minimax || {};
+      if (ttsCfg.route !== 'minimax' || !mm.apiKey || !mm.voiceId) return;
+      const st = voicePacing.getMinimaxKeepAliveStatus(Date.now(), 5);
+      if (!st.due) return;
+      await synthesizeMinimaxToFile({
+        text: '嗯。',
+        apiKey: mm.apiKey,
+        groupId: mm.groupId || '',
+        baseUrl: mm.baseUrl || 'https://api.minimaxi.com',
+        model: mm.model || 'speech-2.8-turbo',
+        voiceId: mm.voiceId,
+        speed: Number.isFinite(Number(mm.speed)) ? Number(mm.speed) : 1.0,
+        vol: Number.isFinite(Number(mm.vol)) ? Number(mm.vol) : 1.0,
+        pitch: Number.isInteger(Number(mm.pitch)) ? Number(mm.pitch) : 0,
+        timeoutMs: 30000,
+        skipCache: true,
+        outDir: path.join(STATE_DIR, 'voice-tts')
+      });
+      voicePacing.recordMinimaxApiCall(mm.voiceId, { isKeepAlive: true });
+      log(`[voice-keepalive] 已自动调用 MiniMax 音色保活（voice_id=${mm.voiceId}，防止 7 天未使用被删除）`);
+    } catch (error) {
+      log(`[voice-keepalive] MiniMax 音色保活失败：${error?.message ?? error}`);
+    }
+  }
+  setTimeout(() => { void runMinimaxKeepAliveIfDue(); }, 60000).unref();
+  setInterval(() => { void runMinimaxKeepAliveIfDue(); }, 3600000).unref();
 
   // C5 的写入许可（permit）listener 已随人工审批一起退役，不再启动（3212 不再监听）。
   // 原因链见模块顶部「写入许可已退役」注释：没有审批 broker 就没有「已批准记录」，
