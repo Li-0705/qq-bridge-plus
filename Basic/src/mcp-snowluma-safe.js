@@ -1154,7 +1154,7 @@ if (cfg.socialV2?.voice?.enabled !== false && cfg.socialV2?.tools?.sendVoice !==
     {
       key: z.string().describe('会话 key，格式 group:群号 或 private:QQ号'),
       token: z.string().describe('会话令牌（见唤醒提示中的【会话令牌】）'),
-      text: z.string().optional().describe('推荐：要实时合成并说出口的台词文本（可带 1~2 个语气标记如 [温柔] [笑] [小声]）'),
+      text: z.string().optional().describe('推荐：要实时合成并说出口的台词文本。可带整体情绪标记 [温柔]/[小声]/[认真]，以及 MiniMax 2.8 原生拟声语气词 (chuckle) 轻笑、(laughs) 笑声、(sighs) 叹气、(exhale) 松口气、(emm) 思索、(breath) 换气、(gasps) 惊叹、<#0.5#> 停顿（一条最多 1~2 处，自然克制）'),
       voice: z.string().optional().describe('可选：语音库里的文件名（与 text 二选一）'),
       label: z.string().optional().describe('可选：写进会话记录里的说明，如「说了句晚安」'),
       verify: z.boolean().optional().describe('是否回读校验语音已落地（默认 true，建议保持开启）'),

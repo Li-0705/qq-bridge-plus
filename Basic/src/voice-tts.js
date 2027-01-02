@@ -108,22 +108,64 @@ export async function synthesizeToFile({
 }
 
 const MINIMAX_EMOTION_RULES = [
-  [/\[(笑|开心|高兴|愉快|兴奋)\]/, 'happy'],
-  [/\[(叹气|难过|伤心|失落|低落)\]/, 'sad'],
+  [/\[(笑|轻笑|偷笑|大笑|哈哈|开心|高兴|愉快|兴奋)\]/, 'happy'],
+  [/\[(叹气|轻叹|难过|伤心|失落|低落)\]/, 'sad'],
   [/\[(生气|愤怒|恼火)\]/, 'angry'],
   [/\[(害怕|紧张|慌张)\]/, 'fearful'],
-  [/\[(惊讶|吃惊|震惊)\]/, 'surprised'],
+  [/\[(惊讶|倒吸气|吃惊|震惊)\]/, 'surprised'],
   [/\[(小声|轻声|悄悄)\]/, 'whisper'],
   [/\[(温柔|认真|平静|温和)\]/, 'calm']
 ];
 
-export function extractMinimaxEmotionAndText(rawText) {
+const MINIMAX_28_INTERJECTIONS = new Set([
+  'laughs', 'chuckle', 'coughs', 'clear-throat', 'groans', 'breath', 'pant',
+  'inhale', 'exhale', 'gasps', 'sniffs', 'sighs', 'snorts', 'burps',
+  'lip-smacking', 'humming', 'hissing', 'emm', 'sneezes'
+]);
+
+const MINIMAX_ZH_TO_INTERJECTION = [
+  [/\[(轻笑|笑|偷笑)\]/g, '(chuckle)'],
+  [/\[(大笑|哈哈)\]/g, '(laughs)'],
+  [/\[(叹气|轻叹)\]/g, '(sighs)'],
+  [/\[(惊讶|倒吸气)\]/g, '(gasps)'],
+  [/\[(嗯|思索|犹豫)\]/g, '(emm)'],
+  [/\[(呼吸|换气)\]/g, '(breath)'],
+  [/\[(呼气|松口气)\]/g, '(exhale)'],
+  [/\[(吸气)\]/g, '(inhale)'],
+  [/\[(轻咳|咳嗽)\]/g, '(coughs)'],
+  [/\[(清嗓|清嗓子)\]/g, '(clear-throat)'],
+  [/\[(哼歌|哼鸣)\]/g, '(humming)'],
+  [/\[(吸鼻子)\]/g, '(sniffs)'],
+  [/\[(停顿)\]/g, '<#0.5#>']
+];
+
+export function extractMinimaxEmotionAndText(rawText, model = 'speech-2.8-turbo') {
   const src = String(rawText ?? '').trim();
+  const supports28 = /^speech-2\.8/i.test(String(model || '').trim());
   let emotion = '';
+  let bestIdx = Infinity;
   for (const [re, emo] of MINIMAX_EMOTION_RULES) {
-    if (re.test(src)) { emotion = emo; break; }
+    const m = re.exec(src);
+    if (m && m.index < bestIdx) { bestIdx = m.index; emotion = emo; }
   }
-  const cleanText = src
+  let text = src;
+  if (supports28) {
+    for (const [re, tag] of MINIMAX_ZH_TO_INTERJECTION) {
+      text = text.replace(re, ` ${tag} `);
+    }
+    // 保留合法的 speech-2.8 官方英文拟声标签；剔除非法英文括号标签，防止被当英文读出
+    text = text.replace(/\(([a-z-]+)\)/gi, (_m, name) => {
+      const low = String(name || '').toLowerCase();
+      return MINIMAX_28_INTERJECTIONS.has(low) ? `(${low})` : ' ';
+    });
+  } else {
+    // 非 2.8 模型不支持括号拟声标签，统一剥离避免读出英文
+    text = text.replace(/\(([a-z-]+)\)/gi, (_m, name) =>
+      MINIMAX_28_INTERJECTIONS.has(String(name || '').toLowerCase()) ? ' ' : _m
+    );
+  }
+  // 清理剩余中文方括号情绪标记（如 [温柔] [小声] [认真]）
+  const cleanText = text
     .replace(/\[[^\]]{1,12}\]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -157,12 +199,12 @@ export async function synthesizeMinimaxToFile({
   if (!vid) throw new Error('未配置 MiniMax Voice ID（请在控制台「语音」专栏填写音色 ID）');
 
   fs.mkdirSync(outDir, { recursive: true });
-  const { cleanText, emotion } = extractMinimaxEmotionAndText(raw);
+  const mdl = String(model || 'speech-2.8-turbo').trim();
+  const { cleanText, emotion } = extractMinimaxEmotionAndText(raw, mdl);
   const endpointBase = String(baseUrl || 'https://api.minimaxi.com').trim().replace(/\/+$/, '');
   const spd = Math.max(0.5, Math.min(2.0, Number.isFinite(Number(speed)) ? Number(speed) : 1.0));
   const v = Math.max(0.1, Math.min(10.0, Number.isFinite(Number(vol)) ? Number(vol) : 1.0));
   const pt = Math.max(-12, Math.min(12, Number.isInteger(Number(pitch)) ? Number(pitch) : 0));
-  const mdl = String(model || 'speech-02-hd').trim();
 
   const cacheKey = ttsKey({
     baseUrl: `minimax:${endpointBase}:${mdl}`,
