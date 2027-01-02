@@ -107,6 +107,133 @@ export async function synthesizeToFile({
   return { path: file, durationMs: dur, cached: res.headers.get('x-cached') === '1' };
 }
 
+const MINIMAX_EMOTION_RULES = [
+  [/\[(笑|开心|高兴|愉快|兴奋)\]/, 'happy'],
+  [/\[(叹气|难过|伤心|失落|低落)\]/, 'sad'],
+  [/\[(生气|愤怒|恼火)\]/, 'angry'],
+  [/\[(害怕|紧张|慌张)\]/, 'fearful'],
+  [/\[(惊讶|吃惊|震惊)\]/, 'surprised'],
+  [/\[(小声|轻声|悄悄)\]/, 'whisper'],
+  [/\[(温柔|认真|平静|温和)\]/, 'calm']
+];
+
+export function extractMinimaxEmotionAndText(rawText) {
+  const src = String(rawText ?? '').trim();
+  let emotion = '';
+  for (const [re, emo] of MINIMAX_EMOTION_RULES) {
+    if (re.test(src)) { emotion = emo; break; }
+  }
+  const cleanText = src
+    .replace(/\[[^\]]{1,12}\]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return { cleanText: cleanText || src, emotion };
+}
+
+/**
+ * MiniMax T2A v2 直连合成（无需本地 Python 转发服务）。
+ * POST https://api.minimaxi.com/v1/t2a_v2 → hex 编码 WAV → 写入本地缓存文件。
+ */
+export async function synthesizeMinimaxToFile({
+  text,
+  apiKey = '',
+  groupId = '',
+  baseUrl = 'https://api.minimaxi.com',
+  model = 'speech-02-hd',
+  voiceId = '',
+  speed = 1.0,
+  vol = 1.0,
+  pitch = 0,
+  timeoutMs = 60000,
+  outDir,
+  fetchImpl = fetch
+} = {}) {
+  const raw = String(text ?? '').trim();
+  if (!raw) throw new Error('要合成的内容是空的');
+  if (!outDir) throw new Error('缺少 outDir（TTS 缓存目录）');
+  const keyStr = String(apiKey || '').trim();
+  if (!keyStr) throw new Error('未配置 MiniMax API Key（请在控制台「语音」专栏填写）');
+  const vid = String(voiceId || '').trim();
+  if (!vid) throw new Error('未配置 MiniMax Voice ID（请在控制台「语音」专栏填写音色 ID）');
+
+  fs.mkdirSync(outDir, { recursive: true });
+  const { cleanText, emotion } = extractMinimaxEmotionAndText(raw);
+  const endpointBase = String(baseUrl || 'https://api.minimaxi.com').trim().replace(/\/+$/, '');
+  const spd = Math.max(0.5, Math.min(2.0, Number.isFinite(Number(speed)) ? Number(speed) : 1.0));
+  const v = Math.max(0.1, Math.min(10.0, Number.isFinite(Number(vol)) ? Number(vol) : 1.0));
+  const pt = Math.max(-12, Math.min(12, Number.isInteger(Number(pitch)) ? Number(pitch) : 0));
+  const mdl = String(model || 'speech-02-hd').trim();
+
+  const cacheKey = ttsKey({
+    baseUrl: `minimax:${endpointBase}:${mdl}`,
+    text: cleanText,
+    voice: vid,
+    style: { speed: spd, vol: v, pitch: pt, emotion: emotion || null }
+  });
+  const file = path.join(outDir, `${cacheKey}.wav`);
+  if (fs.existsSync(file)) {
+    const st = fs.statSync(file);
+    if (st.size > 44) return { path: file, durationMs: wavDurationMs(fs.readFileSync(file)), cached: true };
+  }
+
+  const qs = String(groupId || '').trim() ? `?GroupId=${encodeURIComponent(String(groupId).trim())}` : '';
+  const url = `${endpointBase}/v1/t2a_v2${qs}`;
+  const voiceSetting = { voice_id: vid, speed: spd, vol: v, pitch: pt };
+  if (emotion) voiceSetting.emotion = emotion;
+
+  let res;
+  try {
+    res = await fetchImpl(url, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${keyStr}`
+      },
+      body: JSON.stringify({
+        model: mdl,
+        text: cleanText,
+        stream: false,
+        voice_setting: voiceSetting,
+        audio_setting: {
+          sample_rate: 32000,
+          bitrate: 128000,
+          format: 'wav',
+          channel: 1
+        }
+      }),
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+  } catch (error) {
+    const hint = error?.name === 'TimeoutError'
+      ? `MiniMax 合成超时（>${Math.round(timeoutMs / 1000)}s）`
+      : '无法连接 MiniMax API';
+    throw new Error(`${hint}：${error?.message ?? error}`);
+  }
+
+  let data = null;
+  try { data = await res.json(); } catch {}
+  if (!res.ok) {
+    const msg = data?.base_resp?.status_msg || data?.error?.message || `HTTP ${res.status}`;
+    throw new Error(`MiniMax 返回错误：${msg}`);
+  }
+  const statusCode = data?.base_resp?.status_code;
+  if (statusCode !== undefined && statusCode !== 0) {
+    throw new Error(`MiniMax 业务错误 (${statusCode})：${data?.base_resp?.status_msg || '未知错误'}`);
+  }
+  const hexAudio = String(data?.data?.audio || '').trim();
+  if (!hexAudio) throw new Error('MiniMax 未返回音频数据');
+  const buf = Buffer.from(hexAudio, 'hex');
+  if (buf.length <= 44) throw new Error('MiniMax 返回了空音频');
+
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, buf);
+  fs.renameSync(tmp, file);
+  pruneCache(outDir);
+
+  const dur = Number(data?.extra_info?.audio_length) || wavDurationMs(buf);
+  return { path: file, durationMs: dur, cached: false };
+}
+
 /**
  * 合成缓存是有上限的：按字节数寻址意味着**每句新话都多一个文件**，长期跑会长到几万个。
  * 这里按 mtime 从旧到新删，直到回到水位以下（默认 400 个 / 150MB）。

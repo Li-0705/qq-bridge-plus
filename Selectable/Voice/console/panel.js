@@ -34,14 +34,20 @@
     var tts = (data && data.tts) || {};
     var trig = (data && data.trigger) || { who: 'anyone', groups: [], members: [] };
     var vol = (data && data.volcano) || {};
+    var mm = (data && data.minimax) || {};
     var cloudBadge = tts.cloudOnline ? '<b style="color:#16a34a">在线</b>' : '<b style="color:#dc2626">未启动</b>';
     var localBadge = tts.localOnline ? '<b style="color:#16a34a">在线</b>' : '未启动';
+    var routeLabel = tts.route === 'minimax' ? '<b style="color:#2563eb">MiniMax 云端直连</b>' : (tts.route === 'local' ? '本地语音 (8765)' : '<b>火山云端转发 (8767)</b>');
+    var mmBadge = mm.hasApiKey && mm.voiceId
+      ? ('<b style="color:#16a34a">已就绪</b>（' + esc(mm.model || 'speech-02-hd') + ' · <code>' + esc(mm.voiceId) + '</code> · Key: <code>' + esc(mm.apiKeyMasked) + '</code>）')
+      : '未配置（请在下方第 4 节填写 API Key 与 voice_id）';
     var trigLabel = trig.who === 'owner' ? '仅管理员私聊' : (trig.who === 'allowlist' ? '指定白名单（群 ' + (trig.groups || []).length + ' / 人 ' + (trig.members || []).length + '）' : '所有人');
     var rows = [
       ['语音总开关', data.enabled ? '<b>已开启</b>' : '已关闭'],
       ['AI 发语音工具 (qq_send_voice)', data.sendVoiceTool ? '<b>已开启</b>' : '已关闭'],
       ['AI 语音触发策略', esc(trigLabel)],
-      ['当前合成路由', tts.route === 'local' ? '本地语音 (8765)' : '<b>云端语音 (8767)</b>'],
+      ['当前合成路由', routeLabel],
+      ['MiniMax 直连配置', mmBadge],
       ['本机云端转发服务 (voxd)', cloudBadge + ' （' + esc(tts.cloudUrl || '') + '）'],
       ['本地语音服务', localBadge + ' （' + esc(tts.localUrl || '') + '）'],
       ['火山引擎凭据', vol.exists ? ('AppID: <code>' + esc(vol.appId || '未填') + '</code> · Key: <code>' + esc(vol.accessKeyMasked || '未填') + '</code> · ' + esc(vol.resource || '')) : '未找到 config.toml']
@@ -54,7 +60,7 @@
 
     if ($('voiceTtsEnabled')) $('voiceTtsEnabled').checked = !!data.enabled;
     if ($('voiceTtsSendTool')) $('voiceTtsSendTool').checked = !!data.sendVoiceTool;
-    if ($('voiceTtsRoute')) $('voiceTtsRoute').value = tts.route === 'local' ? 'local' : 'cloud';
+    if ($('voiceTtsRoute')) $('voiceTtsRoute').value = ['minimax', 'cloud', 'local'].includes(tts.route) ? tts.route : 'cloud';
     if ($('voiceTtsCloudUrl')) $('voiceTtsCloudUrl').value = tts.cloudUrl || 'http://127.0.0.1:8767';
     if ($('voiceTtsLocalUrl')) $('voiceTtsLocalUrl').value = tts.localUrl || 'http://127.0.0.1:8765';
     if ($('voiceTtsVolume')) $('voiceTtsVolume').value = String(data.defaultVolume ?? 1);
@@ -82,6 +88,15 @@
     if ($('voiceTriggerGroups')) $('voiceTriggerGroups').value = (trig.groups || []).join(', ');
     if ($('voiceTriggerMembers')) $('voiceTriggerMembers').value = (trig.members || []).join(', ');
 
+    if ($('voiceMmBaseUrl')) $('voiceMmBaseUrl').value = mm.baseUrl || 'https://api.minimaxi.com';
+    if ($('voiceMmModel')) $('voiceMmModel').value = mm.model || 'speech-02-hd';
+    if ($('voiceMmVoiceId')) $('voiceMmVoiceId').value = mm.voiceId || '';
+    if ($('voiceMmGroupId')) $('voiceMmGroupId').value = mm.groupId || '';
+    if ($('voiceMmSpeed')) $('voiceMmSpeed').value = String(mm.speed ?? 1.0);
+    if ($('voiceMmPitch')) $('voiceMmPitch').value = String(mm.pitch ?? 0);
+    if ($('voiceMmKeyHint')) {
+      $('voiceMmKeyHint').textContent = mm.hasApiKey ? ('当前：' + mm.apiKeyMasked) : '未配置';
+    }
     if ($('voiceVolcanoDir')) $('voiceVolcanoDir').value = tts.serviceDir || '';
     if ($('voiceVolcanoAppId')) $('voiceVolcanoAppId').value = vol.appId || '';
     if ($('voiceVolcanoResource')) $('voiceVolcanoResource').value = vol.resource || 'seed-icl-2.0';
@@ -130,6 +145,28 @@
       await loadVoiceStatus();
     } catch (e) {
       setMsg('voiceTtsSaveMsg', '保存失败：' + (e.message || e), 'err');
+    }
+  }
+
+  async function saveMinimaxConfig(switchNow) {
+    setMsg('voiceMmMsg', '保存 MiniMax 配置中…');
+    try {
+      var payload = {
+        baseUrl: $('voiceMmBaseUrl').value.trim(),
+        model: $('voiceMmModel').value.trim(),
+        voiceId: $('voiceMmVoiceId').value.trim(),
+        apiKey: $('voiceMmApiKey').value.trim(),
+        groupId: $('voiceMmGroupId').value.trim(),
+        speed: Number($('voiceMmSpeed').value) || 1.0,
+        pitch: parseInt($('voiceMmPitch').value, 10) || 0,
+        switchToMinimax: !!switchNow
+      };
+      await api('/api/voice/tts/minimax', 'POST', payload);
+      if ($('voiceMmApiKey')) $('voiceMmApiKey').value = '';
+      setMsg('voiceMmMsg', switchNow ? '✓ 已保存并切换为 MiniMax 直连（立即生效，可直接试听）' : '✓ MiniMax 配置已保存（立即生效）', 'ok');
+      await loadVoiceStatus();
+    } catch (e) {
+      setMsg('voiceMmMsg', '保存失败：' + (e.message || e), 'err');
     }
   }
 
@@ -256,6 +293,8 @@
     if ($('voiceAddVoiceBtn')) $('voiceAddVoiceBtn').addEventListener('click', addCloudVoice);
     if ($('voiceTtsStartCloud')) $('voiceTtsStartCloud').addEventListener('click', function () { triggerCloudService('/api/voice/tts/start'); });
     if ($('voiceTtsRestartCloud')) $('voiceTtsRestartCloud').addEventListener('click', function () { triggerCloudService('/api/voice/tts/restart'); });
+    if ($('voiceMmSave')) $('voiceMmSave').addEventListener('click', function () { saveMinimaxConfig(false); });
+    if ($('voiceMmSaveSwitch')) $('voiceMmSaveSwitch').addEventListener('click', function () { saveMinimaxConfig(true); });
     if ($('voiceVolcanoSave')) $('voiceVolcanoSave').addEventListener('click', function () { saveVolcanoCreds(false); });
     if ($('voiceVolcanoSaveRestart')) $('voiceVolcanoSaveRestart').addEventListener('click', function () { saveVolcanoCreds(true); });
     if ($('voiceTtsUsageReset')) $('voiceTtsUsageReset').addEventListener('click', resetTodayUsage);

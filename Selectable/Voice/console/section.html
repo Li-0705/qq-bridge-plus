@@ -24,7 +24,8 @@
         <div class="row" style="margin-top:10px;gap:12px;flex-wrap:wrap">
           <label style="flex:0 0 auto">合成路由
             <select id="voiceTtsRoute">
-              <option value="cloud">云端语音 (8767)</option>
+              <option value="minimax">MiniMax 云端直连（推荐，无需 8767）</option>
+              <option value="cloud">火山云端转发 (8767)</option>
               <option value="local">本地语音 (8765)</option>
             </select>
           </label>
@@ -104,7 +105,41 @@
         </div>
       </div></details>
 
-      <details class="settings-group" open><summary>4. 火山引擎云端凭据设置（写入 voice-cloud/config.toml）</summary><div class="settings-content">
+      <details class="settings-group" open><summary>4. MiniMax 云端语音设置（直连 T2A v2，无需启动 8767）</summary><div class="settings-content">
+        <div class="meta" style="margin-bottom:8px">直接调用 MiniMax 官方 <code>/v1/t2a_v2</code>，自动把台词里的 <code>[温柔]/[笑]/[小声]/[叹气]</code> 等标记映射到 MiniMax 原生情绪且不朗读括号内容；支持官方音色与复刻音色 <code>voice_id</code>。API Key 仅脱敏显示，留空表示保留原密钥。</div>
+        <div class="row" style="gap:12px;flex-wrap:wrap">
+          <label style="flex:1 1 220px">API 节点
+            <input type="text" id="voiceMmBaseUrl" value="https://api.minimaxi.com" placeholder="国内 https://api.minimaxi.com / 国际 https://api.minimax.io">
+          </label>
+          <label style="flex:1 1 180px">模型（Model）
+            <input type="text" id="voiceMmModel" value="speech-02-hd" placeholder="speech-02-hd / speech-2.6-hd / speech-02-turbo">
+          </label>
+          <label style="flex:1 1 200px">音色 ID（voice_id）
+            <input type="text" id="voiceMmVoiceId" placeholder="填 MiniMax 复刻音色 ID 或官方音色 ID">
+          </label>
+        </div>
+        <div class="row" style="margin-top:10px;gap:12px;flex-wrap:wrap">
+          <label style="flex:2 1 260px">MiniMax API Key（<span id="voiceMmKeyHint">未配置</span>）
+            <input type="password" id="voiceMmApiKey" placeholder="留空表示不修改现有密钥" autocomplete="new-password">
+          </label>
+          <label style="flex:1 1 160px">Group ID（可选，新版 Key 可留空）
+            <input type="text" id="voiceMmGroupId" placeholder="可选">
+          </label>
+          <label style="flex:0 0 110px">语速 (0.5~2)
+            <input type="number" id="voiceMmSpeed" min="0.5" max="2" step="0.05" value="1">
+          </label>
+          <label style="flex:0 0 110px">音调 (-12~12)
+            <input type="number" id="voiceMmPitch" min="-12" max="12" step="1" value="0">
+          </label>
+        </div>
+        <div class="row" style="margin-top:12px;gap:8px;flex-wrap:wrap">
+          <button id="voiceMmSave" type="button">保存 MiniMax 配置</button>
+          <button id="voiceMmSaveSwitch" type="button" class="btn-secondary">保存并立即切换到 MiniMax</button>
+          <span class="meta" id="voiceMmMsg"></span>
+        </div>
+      </div></details>
+
+      <details class="settings-group"><summary>5. 火山引擎云端凭据设置（写入 voice-cloud/config.toml）</summary><div class="settings-content">
         <div class="meta" style="margin-bottom:8px">AccessKey 仅脱敏显示；输入框留空表示保留原密钥不变，填入新值后保存才会覆盖。修改后点「重启云端语音 (8767)」即可生效。</div>
         <div class="row" style="gap:12px;flex-wrap:wrap">
           <label style="flex:2 1 320px">云端语音服务目录（含 config.toml）
@@ -129,7 +164,7 @@
         </div>
       </div></details>
 
-      <details class="settings-group" open><summary>5. 语音合成试听与 QQ 实发测试</summary><div class="settings-content">
+      <details class="settings-group" open><summary>6. 语音合成试听与 QQ 实发测试</summary><div class="settings-content">
         <div class="row" style="gap:10px;flex-wrap:wrap">
           <label style="flex:2 1 320px">测试台词（可带 [温柔] [笑] [小声] 等语气标记）
             <input type="text" id="voiceTtsTestText" value="你好，这是一条语音测试">

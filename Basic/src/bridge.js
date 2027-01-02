@@ -46,7 +46,7 @@ import { createQuotaNoticeRuntime } from './quota-notice-runtime.js';
 import { looksLikeUnfinished } from './v2-wait.js';
 import { compactModelMessage } from './qq-model-view.js';
 import { safeFetchBuffer, looksLikeImageBuffer } from './safe-fetch.js';
-import { synthesizeToFile } from './voice-tts.js';
+import { synthesizeToFile, synthesizeMinimaxToFile } from './voice-tts.js';
 import {
   readVolcanoConfig,
   updateVolcanoConfig,
@@ -11848,11 +11848,78 @@ async function main() {
           const n = Number(cfg.socialV2?.voice?.cloud?.pricePerKChar);
           return Number.isFinite(n) && n >= 0 ? n : 0;
         };
+        const maskSecret = (s) => {
+          const str = String(s || '').trim();
+          if (!str) return '';
+          if (str.length <= 8) return '*'.repeat(str.length);
+          return `${str.slice(0, 4)}****${str.slice(-4)}`;
+        };
+        const readMinimaxPublicConfig = () => {
+          const mm = cfg.socialV2?.voice?.minimax || {};
+          const rawKey = String(mm.apiKey || '').trim();
+          return {
+            hasApiKey: !!rawKey,
+            apiKeyMasked: maskSecret(rawKey),
+            groupId: String(mm.groupId || '').trim(),
+            baseUrl: String(mm.baseUrl || 'https://api.minimaxi.com').trim(),
+            model: String(mm.model || 'speech-02-hd').trim(),
+            voiceId: String(mm.voiceId || '').trim(),
+            speed: Number.isFinite(Number(mm.speed)) ? Number(mm.speed) : 1.0,
+            pitch: Number.isInteger(Number(mm.pitch)) ? Number(mm.pitch) : 0
+          };
+        };
+        const synthesizeByRoute = async ({ text: sayText, routeOverride = '', voiceOverride = '', characterOverride = '' }) => {
+          const ttsCfg = cfg.socialV2?.voice?.tts || {};
+          const validRoutes = ['minimax', 'cloud', 'local'];
+          const route = validRoutes.includes(routeOverride)
+            ? routeOverride
+            : (validRoutes.includes(ttsCfg.route) ? ttsCfg.route : 'cloud');
+          const outDir = path.join(STATE_DIR, 'voice-tts');
+          const timeoutMs = Number(ttsCfg.timeoutMs) || 60000;
+          let synth;
+          if (route === 'minimax') {
+            const mm = cfg.socialV2?.voice?.minimax || {};
+            synth = await synthesizeMinimaxToFile({
+              text: sayText,
+              apiKey: mm.apiKey || '',
+              groupId: mm.groupId || '',
+              baseUrl: mm.baseUrl || 'https://api.minimaxi.com',
+              model: mm.model || 'speech-02-hd',
+              voiceId: String(voiceOverride || mm.voiceId || '').trim(),
+              speed: Number.isFinite(Number(mm.speed)) ? Number(mm.speed) : 1.0,
+              vol: Number.isFinite(Number(mm.vol)) ? Number(mm.vol) : 1.0,
+              pitch: Number.isInteger(Number(mm.pitch)) ? Number(mm.pitch) : 0,
+              timeoutMs,
+              outDir
+            });
+          } else {
+            const ttsBaseUrl = String(
+              ttsCfg.endpoints?.[route]
+              || ttsCfg.baseUrl
+              || (route === 'local' ? 'http://127.0.0.1:8765' : 'http://127.0.0.1:8767')
+            );
+            const activeVoice = String(voiceOverride || ttsCfg.voice || '').trim();
+            const profiles = normalizeVoiceProfiles(cfg.socialV2?.voice?.profiles);
+            const rateKey = activeVoice || (listCloudVoices(ttsCfg.serviceDir || '')[0]?.id || 'default');
+            const voiceRate = profiles[rateKey]?.rate ?? 1.0;
+            synth = await synthesizeToFile({
+              text: sayText,
+              character: String(characterOverride || ttsCfg.character || ''),
+              voice: activeVoice,
+              style: Math.abs(voiceRate - 1.0) > 0.01 ? { rate: voiceRate } : null,
+              baseUrl: ttsBaseUrl,
+              timeoutMs,
+              outDir
+            });
+          }
+          voiceUsageStore.record({ text: sayText, cached: synth.cached === true, route, pricePerKChar: currentPricePerKChar() });
+          return { ...synth, route };
+        };
         if (req.method === 'GET' && url.pathname === '/api/voice/tts/status') {
           if (!isConsoleAdminRequestV2(req)) { sendJson({ ok: false, error: '仅控制台可用' }, 403); return; }
           const v = voiceCfg();
           const tts = cfg.socialV2?.voice?.tts || {};
-          const route = tts.route === 'local' ? 'local' : 'cloud';
+          const route = ['minimax', 'cloud', 'local'].includes(tts.route) ? tts.route : 'cloud';
           const cloudUrl = String(tts.endpoints?.cloud || 'http://127.0.0.1:8767');
           const localUrl = String(tts.endpoints?.local || 'http://127.0.0.1:8765');
           const serviceDir = String(tts.serviceDir || process.env.QQ_BRIDGE_VOICE_CLOUD_DIR || '').trim();
@@ -11878,6 +11945,7 @@ async function main() {
             pricePerKChar: currentPricePerKChar(),
             trigger: normalizeVoiceTrigger(cfg.socialV2?.voice?.trigger),
             volcano: readVolcanoConfig(serviceDir),
+            minimax: readMinimaxPublicConfig(),
             voices: listCloudVoices(serviceDir),
             voiceProfiles: normalizeVoiceProfiles(cfg.socialV2?.voice?.profiles),
             usage: voiceUsageStore.read(currentPricePerKChar()),
@@ -11914,7 +11982,7 @@ async function main() {
             disk.socialV2.tools.sendVoice = body.sendVoiceTool;
             cfg.socialV2.tools.sendVoice = body.sendVoiceTool;
           }
-          if (body.route === 'cloud' || body.route === 'local') {
+          if (body.route === 'minimax' || body.route === 'cloud' || body.route === 'local') {
             disk.socialV2.voice.tts.route = body.route;
           }
           if (typeof body.serviceDir === 'string') {
@@ -11990,6 +12058,36 @@ async function main() {
           }
           return;
         }
+        if (req.method === 'POST' && url.pathname === '/api/voice/tts/minimax') {
+          if (!isConsoleAdminRequestV2(req)) { sendJson({ ok: false, error: '仅控制台可用' }, 403); return; }
+          const body = await readBody();
+          const disk = readJsonSafe(CONFIG_FILE, {});
+          disk.socialV2 = disk.socialV2 || {};
+          disk.socialV2.voice = disk.socialV2.voice || {};
+          disk.socialV2.voice.minimax = disk.socialV2.voice.minimax || {};
+          const mm = disk.socialV2.voice.minimax;
+          if (typeof body.apiKey === 'string' && body.apiKey.trim()) mm.apiKey = body.apiKey.trim();
+          if (typeof body.groupId === 'string') mm.groupId = body.groupId.trim();
+          if (typeof body.baseUrl === 'string' && body.baseUrl.trim()) mm.baseUrl = body.baseUrl.trim();
+          if (typeof body.model === 'string' && body.model.trim()) mm.model = body.model.trim();
+          if (typeof body.voiceId === 'string') mm.voiceId = body.voiceId.trim();
+          if (body.speed !== undefined && Number.isFinite(Number(body.speed))) {
+            mm.speed = Math.max(0.5, Math.min(2.0, Math.round(Number(body.speed) * 100) / 100));
+          }
+          if (body.pitch !== undefined && Number.isInteger(Number(body.pitch))) {
+            mm.pitch = Math.max(-12, Math.min(12, Number(body.pitch)));
+          }
+          if (body.switchToMinimax === true) {
+            disk.socialV2.voice.tts = disk.socialV2.voice.tts || {};
+            disk.socialV2.voice.tts.route = 'minimax';
+            cfg.socialV2.voice.tts = disk.socialV2.voice.tts;
+          }
+          cfg.socialV2.voice.minimax = mm;
+          atomicWriteJson(CONFIG_FILE, disk);
+          log(`[voice] 控制台已更新 MiniMax 语音配置：model=${mm.model || 'speech-02-hd'} voiceId=${mm.voiceId || '(未填)'} route=${cfg.socialV2.voice.tts?.route || 'cloud'}`);
+          sendJson({ ok: true, minimax: readMinimaxPublicConfig() });
+          return;
+        }
         if (req.method === 'POST' && url.pathname === '/api/voice/tts/voices') {
           if (!isConsoleAdminRequestV2(req)) { sendJson({ ok: false, error: '仅控制台可用' }, 403); return; }
           const body = await readBody();
@@ -12052,22 +12150,11 @@ async function main() {
           const sayText = String(body.text || '').trim();
           if (!sayText) { sendJson({ ok: false, error: '请输入要试听的文字' }, 400); return; }
           try {
-            const ttsCfg = cfg.socialV2?.voice?.tts || {};
-            const route = (body.route === 'local' || body.route === 'cloud') ? body.route : (ttsCfg.route === 'local' ? 'local' : 'cloud');
-            const ttsBaseUrl = String(ttsCfg.endpoints?.[route] || (route === 'local' ? 'http://127.0.0.1:8765' : 'http://127.0.0.1:8767'));
-            const activeVoice = String(body.voice || ttsCfg.voice || '').trim();
-            const profiles = normalizeVoiceProfiles(cfg.socialV2?.voice?.profiles);
-            const rateKey = activeVoice || (listCloudVoices(ttsCfg.serviceDir || '')[0]?.id || 'default');
-            const voiceRate = profiles[rateKey]?.rate ?? 1.0;
-            const synth = await synthesizeToFile({
+            const synth = await synthesizeByRoute({
               text: sayText,
-              voice: activeVoice,
-              style: Math.abs(voiceRate - 1.0) > 0.01 ? { rate: voiceRate } : null,
-              baseUrl: ttsBaseUrl,
-              timeoutMs: Number(ttsCfg.timeoutMs) || 60000,
-              outDir: path.join(STATE_DIR, 'voice-tts')
+              routeOverride: typeof body.route === 'string' ? body.route : '',
+              voiceOverride: typeof body.voice === 'string' ? body.voice : ''
             });
-            voiceUsageStore.record({ text: sayText, cached: synth.cached === true, route, pricePerKChar: currentPricePerKChar() });
             const key = path.basename(synth.path, '.wav');
             sendJson({
               ok: true,
@@ -12336,28 +12423,13 @@ async function main() {
           let resolved;
           if (sayText) {
             try {
-              const ttsCfg = cfg.socialV2?.voice?.tts || {};
-              const route = (body.route === 'local' || body.route === 'cloud') ? body.route : (ttsCfg.route === 'local' ? 'local' : 'cloud');
-              const ttsBaseUrl = String(
-                ttsCfg.endpoints?.[route]
-                || ttsCfg.baseUrl
-                || (route === 'local' ? 'http://127.0.0.1:8765' : 'http://127.0.0.1:8767')
-              );
-              const activeVoice = String(body.voice || ttsCfg.voice || '').trim();
-              const profiles = normalizeVoiceProfiles(cfg.socialV2?.voice?.profiles);
-              const rateKey = activeVoice || (listCloudVoices(ttsCfg.serviceDir || '')[0]?.id || 'default');
-              const voiceRate = profiles[rateKey]?.rate ?? 1.0;
-              const synth = await synthesizeToFile({
+              const synth = await synthesizeByRoute({
                 text: sayText,
-                character: String(body.character || ttsCfg.character || ''),
-                voice: activeVoice,
-                style: Math.abs(voiceRate - 1.0) > 0.01 ? { rate: voiceRate } : null,
-                baseUrl: ttsBaseUrl,
-                timeoutMs: Number(ttsCfg.timeoutMs) || 60000,
-                outDir: path.join(STATE_DIR, 'voice-tts')
+                routeOverride: typeof body.route === 'string' ? body.route : '',
+                voiceOverride: typeof body.voice === 'string' ? body.voice : '',
+                characterOverride: typeof body.character === 'string' ? body.character : ''
               });
-              voiceUsageStore.record({ text: sayText, cached: synth.cached === true, route, pricePerKChar: currentPricePerKChar() });
-              resolved = { path: synth.path, via: `tts:${route}` };
+              resolved = { path: synth.path, via: `tts:${synth.route}` };
             } catch (error) {
               sendJson({ ok: false, error: `语音合成失败：${error?.message ?? error}` }, 502);
               return;
@@ -12486,26 +12558,11 @@ async function main() {
           try {
             voiceBudgetCheck(key, voice);
             if (sayText) {
-              const ttsRoute = cfg.socialV2?.voice?.tts?.route === 'local' ? 'local' : 'cloud';
-              const ttsBaseUrl = String(
-                cfg.socialV2?.voice?.tts?.endpoints?.[ttsRoute]
-                || cfg.socialV2?.voice?.tts?.baseUrl
-                || (ttsRoute === 'local' ? 'http://127.0.0.1:8765' : 'http://127.0.0.1:8767')
-              );
-              const activeVoice = String(body.voice || cfg.socialV2?.voice?.tts?.voice || '').trim();
-              const profiles = normalizeVoiceProfiles(cfg.socialV2?.voice?.profiles);
-              const rateKey = activeVoice || (listCloudVoices(cfg.socialV2?.voice?.tts?.serviceDir || '')[0]?.id || 'default');
-              const voiceRate = profiles[rateKey]?.rate ?? 1.0;
-              ttsResult = await synthesizeToFile({
+              ttsResult = await synthesizeByRoute({
                 text: sayText,
-                character: String(body.character || cfg.socialV2?.voice?.tts?.character || ''),
-                voice: activeVoice,
-                style: Math.abs(voiceRate - 1.0) > 0.01 ? { rate: voiceRate } : null,
-                baseUrl: ttsBaseUrl,
-                timeoutMs: Number(cfg.socialV2?.voice?.tts?.timeoutMs) || 60000,
-                outDir: path.join(STATE_DIR, 'voice-tts')
+                voiceOverride: typeof body.voice === 'string' ? body.voice : '',
+                characterOverride: typeof body.character === 'string' ? body.character : ''
               });
-              voiceUsageStore.record({ text: sayText, cached: ttsResult.cached === true, route: ttsRoute, pricePerKChar: currentPricePerKChar() });
               if (body.dryRun === true) {
                 const probe = await inspectAudio(ttsResult.path, { maxBytes: voice.maxBytes, maxSeconds: voice.maxSeconds });
                 if (!probe.ok) { sendJson({ ok: false, error: probe.error }, 400); return; }
